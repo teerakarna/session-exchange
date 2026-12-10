@@ -9,7 +9,7 @@ plugin. It needs no daemon, no network and no third-party package: presence is r
 registry Claude Code already maintains, and the only files it writes are its own, under a root you mark
 deliberately.
 
-**Status: early, installable, not yet load-bearing.** Root resolution, both hooks, and
+**Status: early and installable.** Root resolution, both hooks, and
 `init | show | claim | doctor | handoff | migrate` all work. Presence and handoffs are both
 delivered at session start: a handoff reaches the sessions working in the scope it was addressed to.
 One posted mid-session is reported by the `Stop` hook after the turn it arrives in, once, and the hook
