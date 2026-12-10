@@ -92,8 +92,10 @@ from live state, which is the one copy that cannot go stale.
   added, whether it would notice its own absence, and whether the recorded failure is what that check
   really prints.
 - Branch and PR for everything; nothing lands on `main` directly. Conventional commits. No
-  `Co-Authored-By` trailers. A ruleset enforces this with no bypass actors, so a direct push is
-  rejected rather than merely discouraged, and there is no point attempting one.
+  `Co-Authored-By` trailers. A ruleset enforces this, so a direct push is rejected rather than
+  merely discouraged, for the owner too, and there is no point attempting one. Its one bypass
+  actor is the owner through a pull request only: the way past a required check that can never
+  report, not a shortcut.
 - **A new CI job must be added to the `ci` job's `needs`, or it gates nothing.** `ci` is the single
   aggregate check the ruleset requires, so that renaming a matrix leg cannot block `main` on a check
   that will never report again. A job outside its `needs` can fail while the merge button stays green.
