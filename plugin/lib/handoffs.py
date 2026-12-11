@@ -75,13 +75,42 @@ def new_id(at=None):
     return f"{stamp}-{secrets.token_hex(SUFFIX_BYTES)}"
 
 
-def to_scope(repo=None, paths=(), session_id=None):
+# The scope that is the root itself. Spelt `.` on disk, which is a repo scope like any other, so a
+# record addressed to everyone is one an older reader can still parse (#149).
+ROOT_SCOPE = "."
+
+
+def everyone(to):
+    """Is this addressed to every session under the root, rather than to somewhere in it? #149.
+
+    The root itself with no paths. With paths it is still a place, the one those paths name, and is
+    matched and rendered as one: paths there are relative to the root, which only means something
+    to a session that is placed in it.
+    """
+    return "repo" in to and spelling(to["repo"]) == "" and not to.get("paths")
+
+
+def to_scope(repo=None, paths=(), session_id=None, anyone=False):
     """The `to` block, or a problem. Exactly one addressing mode, and never neither.
+
+    `anyone` is every session under the root, and is written as the root's own scope rather than
+    as a third form (#149). A new form would be refused by the schema in every session still running
+    an older plugin, and reported there as a broken store until it updated; this one such a session
+    simply does not match.
 
     The schema's `oneOf` would catch both-at-once on the way to disk, but not with a sentence anyone
     wants to read, and it cannot catch neither-given at all: an empty `to` fails as "does not match
     any of the allowed forms", which is true and says nothing about which flag they forgot.
     """
+    if anyone:
+        # `is not None`, not truthiness: an empty `--session "$PEER"` from an unset variable is a
+        # caller who meant one session, and telling every session is the wrong half to guess.
+        if repo is not None or session_id is not None or paths:
+            return (
+                None,
+                "--any is every session here, so it goes with no --repo, --path or --session",
+            )
+        return {"repo": ROOT_SCOPE}, None
     if repo and session_id:
         return None, "a handoff goes to a scope or to one session, not both"
     if session_id:
@@ -111,7 +140,7 @@ def to_scope(repo=None, paths=(), session_id=None):
         return scope, None
     if paths:
         return None, "--path narrows a repo scope, so it needs --repo as well"
-    return None, "say who it is for: --repo (optionally with --path) or --session"
+    return None, "say who it is for: --repo (optionally with --path), --session or --any"
 
 
 def post(root, to, body, cwd, session_id=None, name=None, handoff_id=None, at=None, imported=None):
@@ -317,6 +346,55 @@ def set_status(root, handoff_id, status, by=None, note=None, at=None):
     # on the same status file at different positions and neither one is reported.
     after = (1 + max(entry["after"] for entry in seen)) if seen else 0
     return _move(root, handoff_id, status, after, by, note, at)
+
+
+def takers(root, handoff_id):
+    """The names on the accept a handoff currently stands at, as a set. #149.
+
+    Usually one. Two sessions that accept at the same moment both land on the last position, both
+    records are true, and both believe they have it, so both are takers. Empty when the handoff is
+    not accepted, when its last position holds anything but accepts, or when its moves could not
+    all be read: a name from a state that may not be the state is a guess about who has the work.
+
+    A name is what a move records, so this is best effort and never the only way to find the work:
+    a session renamed since it accepted is not recognised, and `exchange handoff list` has it
+    regardless. After `resolve` the taker is whoever resolved it, that being a person deciding.
+    """
+    seen, problems = transitions(root, handoff_id)
+    if problems or not seen:
+        return set()
+    last = [entry for entry in seen if entry["after"] == seen[-1]["after"]]
+    if any(entry["status"] != ACCEPTED for entry in last):
+        return set()
+    return {entry["by"] for entry in last if entry.get("by")}
+
+
+def taken_twice_note(root, handoff_id, move):
+    """A line for the session that just accepted, when another accepted at the same moment. #149.
+
+    Two sessions that read the same state both pass `set_status` and both land on one position,
+    which is deliberate: both records are true. It reads as one accept, though, so the session that
+    can see the other is told. Only the later of the two to write is sure to see both, which is
+    enough for one of them to know. None for any other move: two closes leave nothing to settle.
+
+    The caller's own move is left out by what it holds, not by where it sorts. Moves are read in
+    filename order and the suffix is random, so "all but the first" named the caller to itself
+    nearly half the time. Here and not in `cli`, which nothing sweeps, because the names in it
+    were written by other sessions.
+    """
+    if move["status"] != ACCEPTED:
+        return None
+    seen, _ = transitions(root, handoff_id)
+    same = [e for e in seen if e["after"] == move["after"] and e["status"] == ACCEPTED]
+    own = next((e for e in same if all(e.get(k) == v for k, v in move.items())), None)
+    others = [e for e in same if e is not own]
+    if not others:
+        return None
+    names = ", ".join(store.printable(e.get("by") or "an unnamed session") for e in others)
+    return (
+        f"  note: {names} accepted this at the same moment, so more than one session believes "
+        "it has it; settle it between you"
+    )
 
 
 def history(root, handoff_id):
@@ -563,10 +641,14 @@ def addressed_to(to, session_id, repos, paths):
     Paths are compared as they stand on each side, both being relative to the repo the handoff
     names, and not qualified by which of a claim's repos they belong to - a claim does not record
     that. So a session in two repos is narrowed by the paths of both.
+
+    The root itself, with no paths, is every session under it, wherever each one is (#149). In a
+    root that is one repo that was already so, every session there being in `.`; in a root that
+    holds several, `.` named nowhere a session could be and reached nobody.
     """
     if "session_id" in to:
         return to["session_id"] == session_id
-    if spelling(to["repo"]) not in {spelling(repo) for repo in repos}:
+    if not everyone(to) and spelling(to["repo"]) not in {spelling(repo) for repo in repos}:
         return False
     if not to.get("paths") or not paths:
         return True
@@ -611,6 +693,9 @@ def describe(to, cap):
     """
     if "session_id" in to:
         return store.capped_text(f"session {store.printable(to['session_id'])}", cap)
+    if everyone(to):
+        # Named for who it reaches. `.` is how it is stored, and reads as a place (#149).
+        return store.capped_text("any session", cap)
     paths = to.get("paths")
     repo = store.printable(to["repo"])
     # Capped after joining, so a scope with forty paths in it is bounded by width the way every

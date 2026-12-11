@@ -90,7 +90,10 @@ MUTATIONS = [
     Mutation(
         module="handoffs",
         rule="no addressing at all is a refusal, not an empty scope",
-        old='    return None, "say who it is for: --repo (optionally with --path) or --session"',
+        old=(
+            "    return None, "
+            '"say who it is for: --repo (optionally with --path), --session or --any"'
+        ),
         new="    return {}, None",
         caught_by="test_handoffs.py",
     ),
@@ -595,15 +598,104 @@ MUTATIONS = [
     Mutation(
         module="handoffs",
         rule="the handoff's repo is compared by spelling",
-        old='    if spelling(to["repo"]) not in {spelling(repo) for repo in repos}:',
-        new='    if to["repo"] not in {spelling(repo) for repo in repos}:',
+        old=(
+            '    if not everyone(to) and spelling(to["repo"]) not in '
+            "{spelling(repo) for repo in repos}:"
+        ),
+        new='    if not everyone(to) and to["repo"] not in {spelling(repo) for repo in repos}:',
         caught_by="test_handoffs.py",
     ),
     Mutation(
         module="handoffs",
         rule="and so is the session's",
-        old='    if spelling(to["repo"]) not in {spelling(repo) for repo in repos}:',
-        new='    if spelling(to["repo"]) not in set(repos):',
+        old=(
+            '    if not everyone(to) and spelling(to["repo"]) not in '
+            "{spelling(repo) for repo in repos}:"
+        ),
+        new='    if not everyone(to) and spelling(to["repo"]) not in set(repos):',
+        caught_by="test_handoffs.py",
+    ),
+    Mutation(
+        module="handoffs",
+        rule="the root itself is every session under it, whichever repo each is in (#149)",
+        old=(
+            '    if not everyone(to) and spelling(to["repo"]) not in '
+            "{spelling(repo) for repo in repos}:"
+        ),
+        new='    if spelling(to["repo"]) not in {spelling(repo) for repo in repos}:',
+        caught_by="test_handoffs.py",
+    ),
+    Mutation(
+        module="handoffs",
+        rule="with paths the root is a place again, not everyone (#149)",
+        old='    return "repo" in to and spelling(to["repo"]) == "" and not to.get("paths")',
+        new='    return "repo" in to and spelling(to["repo"]) == ""',
+        caught_by="test_handoffs.py",
+    ),
+    Mutation(
+        module="handoffs",
+        rule="any session goes with no other addressing (#149)",
+        old="        if repo is not None or session_id is not None or paths:",
+        new="        if False:",
+        caught_by="test_handoffs.py",
+    ),
+    Mutation(
+        module="handoffs",
+        rule="an empty value beside --any is still a value, and is refused (#149)",
+        old="        if repo is not None or session_id is not None or paths:",
+        new="        if repo or session_id or paths:",
+        caught_by="test_handoffs.py",
+    ),
+    Mutation(
+        module="handoffs",
+        rule="every session that accepted at the last position is a taker, not only one (#149)",
+        old='    last = [entry for entry in seen if entry["after"] == seen[-1]["after"]]',
+        new="    last = seen[-1:]",
+        caught_by="test_handoffs.py",
+    ),
+    Mutation(
+        module="handoffs",
+        rule="only an accept names a taker (#149)",
+        old='    if any(entry["status"] != ACCEPTED for entry in last):\n        return set()\n',
+        new="",
+        caught_by="test_handoffs.py",
+    ),
+    Mutation(
+        module="handoffs",
+        rule="a move that could not be read leaves no taker, not the one before it (#149)",
+        old="    if problems or not seen:\n        return set()\n    last = [",
+        new="    if not seen:\n        return set()\n    last = [",
+        caught_by="test_handoffs.py",
+    ),
+    Mutation(
+        module="handoffs",
+        rule="an accept beside another names the other session, never the caller (#149)",
+        old="    others = [e for e in same if e is not own]",
+        new="    others = same[1:]",
+        caught_by="test_handoffs.py",
+    ),
+    Mutation(
+        module="handoffs",
+        rule="a close at the same position is not a second accept (#149)",
+        old=(
+            '    same = [e for e in seen if e["after"] == move["after"] '
+            'and e["status"] == ACCEPTED]'
+        ),
+        new='    same = [e for e in seen if e["after"] == move["after"]]',
+        caught_by="test_handoffs.py",
+    ),
+    Mutation(
+        module="handoffs",
+        rule="a session that closed is not told about an accept beside it (#149)",
+        old='    if move["status"] != ACCEPTED:\n        return None\n    seen, _ = transitions(',
+        new="    seen, _ = transitions(",
+        caught_by="test_handoffs.py",
+    ),
+    Mutation(
+        module="handoffs",
+        rule="a handoff to every session is described by who it reaches (#149)",
+        old="    if everyone(to):",
+        new="    if False:",
         caught_by="test_handoffs.py",
     ),
     Mutation(
