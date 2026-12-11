@@ -448,9 +448,11 @@ silently, one by closing nothing and one by closing what is still broken, and th
 identical either way.
 
 Branch and PR for everything is enforced rather than trusted: a ruleset on `main` requires a pull
-request and a green `ci`, blocks force pushes and branch deletion, and has no bypass actors, so a
-direct push is rejected for the owner too. Zero approvals are required, because an approval only the author could give is one
-that gets bypassed, and a gate routinely bypassed teaches that gates are optional.
+request and a green `ci`, and blocks force pushes and branch deletion, so a direct push is
+rejected for the owner too. Its one bypass actor is the owner, through a pull request only, kept
+so that a required check that can never report cannot lock `main` with nobody able to merge. Zero
+approvals are required, because an approval only the author could give is one that gets bypassed,
+and a gate routinely bypassed teaches that gates are optional.
 
 `mutate` is the one job kept out of `checks` without a permissions reason for it, against the
 arithmetic below: it runs the suite once per mutation, and its failure names a rule nothing asserts
