@@ -18,8 +18,9 @@ With no arguments, run `show`.
   claim whose session is no longer in the registry, which means stale rather than current.
 - `claim --focus "..." [--repo X] [--path Y] [--ticket Z]` - state what this session is doing.
   Repos, paths and tickets add to what is already claimed rather than replacing it, so picking up a
-  second repo mid-task does not mean restating the first. `--set-path` replaces, and `--clear-paths`
-  empties.
+  second repo mid-task does not mean restating the first. `--set-path` replaces, and `--clear-paths`,
+  `--clear-repos` and `--clear-tickets` empty. A clear applies first, so `--clear-repos --repo X`
+  replaces the repo list with X, and the same goes for tickets.
 - `init [path]` - mark a directory as an environment root. Prints the default and the alternatives
   before doing anything, and refuses a directory whose subdirectories are separate workspaces.
 - `doctor` - live state with evidence: which root resolved and by which rule, which legacy scripts

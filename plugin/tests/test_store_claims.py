@@ -191,6 +191,23 @@ with tempfile.TemporaryDirectory() as tmp:
     claim, _ = claims.update(root, "s1", clear_fields=["paths"])
     check("clearing removes the field entirely", "paths" in (claim or {}), False)
 
+    # #146: the clear used to apply last, so the value given with it was dropped and nothing said
+    # so. The command has no `--set-repo`, which makes this how a repo list is replaced from there.
+    claim, _ = claims.update(root, "s1", add={"repos": ["repo-two"]}, clear_fields=["repos"])
+    check(
+        "a clear and an add in one call leaves what was added", of(claim, "repos"), (["repo-two"],)
+    )
+    claim, _ = claims.update(root, "s1", replace={"paths": ["kept"]}, clear_fields=["paths"])
+    check(
+        "a clear and a replace in one call leaves the replacement", of(claim, "paths"), (["kept"],)
+    )
+    claim, _ = claims.update(root, "s1", add={"repos": ["repo-three"]}, clear_fields=["paths"])
+    check(
+        "a clear touches only the field it names",
+        (of(claim, "repos"), "paths" in (claim or {})),
+        ((["repo-two", "repo-three"],), False),
+    )
+
     held, problems = claims.load_all(root)
     check("one claim under this root", (len(held), problems), (1, []))
 

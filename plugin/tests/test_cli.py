@@ -282,6 +282,47 @@ with tempfile.TemporaryDirectory() as tmp:
         (True, True),
     )
 
+    # #146: through the command, where the two flags are typed together. Every pairing, because the
+    # flag-to-field list in `cmd_claim` is written by hand and nothing else types these flags. Each
+    # is put back in two calls, which works under either order, so a regression fails its own check
+    # here and not the checks further down that read this claim.
+    for clear, flag, label, new, old, restore in (
+        ("--clear-repos", "--repo", "repos", "two", "one", ["--repo", "one"]),
+        (
+            "--clear-tickets",
+            "--ticket",
+            "tickets",
+            "T-9",
+            "T-1",
+            ["--ticket", "T-1", "--ticket", "T-2"],
+        ),
+        ("--clear-paths", "--path", "paths", "z", "a", None),
+        (
+            "--clear-paths",
+            "--set-path",
+            "paths",
+            "y",
+            "a",
+            ["--path", "a", "--path", "b", "--path", "c"],
+        ),
+    ):
+        run(home, repo, "claim", clear, flag, new)
+        code, out = run(home, repo, "show")
+        check(
+            f"claim {clear} {flag} replaces the list and keeps the new value",
+            (f"{label}: {new}" in out, f"{label}: {old}" in out),
+            (True, False),
+        )
+        if restore:
+            run(home, repo, "claim", clear)
+            run(home, repo, "claim", *restore)
+    code, out = run(home, repo, "show")
+    check(
+        "and the claim is back as it was for the checks below",
+        ("repos: one" in out, "tickets: T-1, T-2" in out, "paths: a, b, c" in out),
+        (True, True, True),
+    )
+
     # The cap is real and so is what it hides. Counting the remainder is the difference between a
     # short render and a render that looks complete.
     marker = area / ".claude" / "exchange.json"
