@@ -1011,9 +1011,15 @@ def build_parser():
     claim.add_argument("--path", action="append", default=[], help="repeatable; adds")
     claim.add_argument("--set-path", action="append", default=[], help="repeatable; replaces")
     claim.add_argument("--ticket", action="append", default=[], help="repeatable")
-    claim.add_argument("--clear-paths", action="store_true")
-    claim.add_argument("--clear-repos", action="store_true")
-    claim.add_argument("--clear-tickets", action="store_true")
+    claim.add_argument(
+        "--clear-paths", action="store_true", help="empty the list first, before anything added"
+    )
+    claim.add_argument(
+        "--clear-repos", action="store_true", help="empty the list first, before anything added"
+    )
+    claim.add_argument(
+        "--clear-tickets", action="store_true", help="empty the list first, before anything added"
+    )
     claim.add_argument("--session", help="override the session id, if detection fails")
     claim.set_defaults(func=cmd_claim)
 

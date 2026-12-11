@@ -154,6 +154,25 @@ MUTATIONS = [
     ),
     Mutation(
         module="claims",
+        rule="a clear applies before a replace or an add, so a value given with it survives (#146)",
+        old="""    for field in clear_fields:
+        claim.pop(field, None)
+    for field, values in (replace or {}).items():
+        claim[field] = list(dict.fromkeys(values))
+    for field, values in (add or {}).items():
+        claim[field] = list(dict.fromkeys(list(claim.get(field, [])) + list(values)))
+""",
+        new="""    for field, values in (replace or {}).items():
+        claim[field] = list(dict.fromkeys(values))
+    for field, values in (add or {}).items():
+        claim[field] = list(dict.fromkeys(list(claim.get(field, [])) + list(values)))
+    for field in clear_fields:
+        claim.pop(field, None)
+""",
+        caught_by="test_store_claims.py",
+    ),
+    Mutation(
+        module="claims",
         rule="an update touches the timestamp, or a session that just spoke reads as stale",
         old='    claim["updated_at"] = store.now()',
         new="    pass",

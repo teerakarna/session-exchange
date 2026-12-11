@@ -84,6 +84,11 @@ def update(root, session_id, focus=None, add=None, replace=None, clear_fields=()
     `add` and `replace` both map a list field to values; adding is the default because a session
     picking up a second repo mid-task is the common case and having to restate the first one is how
     a claim goes stale.
+
+    A clear applies first, so a clear and a value for the same field in one call leaves the value.
+    The command has no `--set-repo` or `--set-ticket`, which makes clear-and-add the way to replace
+    one from there, and applied last the clear dropped what was given alongside it without a word
+    (#146).
     """
     session_id = store.safe_id(session_id)
     if session_id is None:
@@ -95,12 +100,12 @@ def update(root, session_id, focus=None, add=None, replace=None, clear_fields=()
 
     if focus is not None:
         claim["focus"] = focus
+    for field in clear_fields:
+        claim.pop(field, None)
     for field, values in (replace or {}).items():
         claim[field] = list(dict.fromkeys(values))
     for field, values in (add or {}).items():
         claim[field] = list(dict.fromkeys(list(claim.get(field, [])) + list(values)))
-    for field in clear_fields:
-        claim.pop(field, None)
     claim["updated_at"] = store.now()
 
     write_problem = store.write_json(path(root, session_id), claim, SCHEMA)
