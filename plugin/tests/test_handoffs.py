@@ -143,7 +143,37 @@ check(
 check(
     "nothing at all names the flags rather than failing schema validation later",
     handoffs.to_scope()[1],
-    "say who it is for: --repo (optionally with --path) or --session",
+    "say who it is for: --repo (optionally with --path), --session or --any",
+)
+# #149: every session under the root, stored as the root's own scope and not as a third form.
+check("any session is the root's own scope", handoffs.to_scope(anyone=True), ({"repo": "."}, None))
+check(
+    "and goes with no other addressing, each refused by name, an empty one included",
+    [
+        "--any" in (handoffs.to_scope(anyone=True, **other)[1] or "")
+        for other in (
+            {"repo": "one"},
+            {"session_id": "s"},
+            {"paths": ["a"]},
+            {"repo": ""},
+            {"session_id": ""},
+        )
+    ],
+    [True, True, True, True, True],
+)
+check(
+    "the root with no paths is everyone, in any spelling, and nothing else is",
+    [
+        handoffs.everyone(to)
+        for to in (
+            {"repo": "."},
+            {"repo": "./"},
+            {"repo": ".", "paths": ["docs"]},
+            {"repo": "one"},
+            {"session_id": "s"},
+        )
+    ],
+    [True, True, False, False, False],
 )
 check(
     "paths without a repo says which flag is missing, not which form failed",
@@ -282,6 +312,64 @@ check(
 )
 
 print("posting never overwrites")
+
+with tempfile.TemporaryDirectory() as tmp:
+    # #149: who has a handoff, and whether somebody else made the same move at the same moment.
+    root = rooted(tmp)
+    for hid in ("t-open", "t-taken", "t-closed", "t-twice", "t-anon", "t-mixed", "t-bad"):
+        handoffs.post(root, {"repo": "."}, "x", str(root), handoff_id=hid)
+    alone, _ = handoffs.set_status(root, "t-taken", handoffs.ACCEPTED, by="one")
+    handoffs.set_status(root, "t-closed", handoffs.ACCEPTED, by="one")
+    closing, _ = handoffs.set_status(root, "t-closed", handoffs.CLOSED, by="one")
+    handoffs._move(root, "t-closed", handoffs.CLOSED, 1, "two", None, None)
+    by_one, _ = handoffs.set_status(root, "t-twice", handoffs.ACCEPTED, by="one")
+    by_two, _ = handoffs._move(root, "t-twice", handoffs.ACCEPTED, 0, "two", None, None)
+    nameless, _ = handoffs.set_status(root, "t-anon", handoffs.ACCEPTED, by="one")
+    handoffs._move(root, "t-anon", handoffs.ACCEPTED, 0, None, None, None)
+    mixed, _ = handoffs.set_status(root, "t-mixed", handoffs.ACCEPTED, by="one")
+    mixed_close, _ = handoffs._move(root, "t-mixed", handoffs.CLOSED, 0, "two", None, None)
+    handoffs.set_status(root, "t-bad", handoffs.ACCEPTED, by="one")
+    (store.transitions_dir(root, "t-bad") / "0001-ffffff.json").write_text("{")
+    check(
+        "the takers are the names on the accept a handoff stands at, both when two took it at once",
+        [
+            handoffs.takers(root, hid)
+            for hid in ("t-open", "t-taken", "t-closed", "t-twice", "t-mixed", "t-bad")
+        ],
+        [set(), {"one"}, set(), {"one", "two"}, set(), set()],
+    )
+    told = "accepted this at the same moment, so more than one session believes it has it"
+    check(
+        "an accept made alone has no note", handoffs.taken_twice_note(root, "t-taken", alone), None
+    )
+    # Both ways round. The moves are read in filename order and the suffix is random, so a note
+    # that names "all but the first" is right for one of these and wrong for the other, every run.
+    check(
+        "an accept made beside another names the other session to each, never itself",
+        (
+            handoffs.taken_twice_note(root, "t-twice", by_one),
+            handoffs.taken_twice_note(root, "t-twice", by_two),
+        ),
+        (
+            f"  note: two {told}; settle it between you",
+            f"  note: one {told}; settle it between you",
+        ),
+    )
+    check(
+        "one with no name is still counted",
+        handoffs.taken_twice_note(root, "t-anon", nameless),
+        f"  note: an unnamed session {told}; settle it between you",
+    )
+    check(
+        "a close beside an accept is not the same move, to either of them, and two closes leave "
+        "nothing to settle",
+        (
+            handoffs.taken_twice_note(root, "t-mixed", mixed),
+            handoffs.taken_twice_note(root, "t-mixed", mixed_close),
+            handoffs.taken_twice_note(root, "t-closed", closing),
+        ),
+        (None, None, None),
+    )
 
 with tempfile.TemporaryDirectory() as tmp:
     root = rooted(tmp)
@@ -998,6 +1086,33 @@ check(
     "a session-addressed handoff reaches that session",
     handoffs.addressed_to({"session_id": "s"}, "s", [], []),
     True,
+)
+# #149: the root itself is every session under it, whichever repo each is in, or none.
+check(
+    "a handoff to the root is for a session in any repo, and for one in none",
+    (
+        handoffs.addressed_to({"repo": "."}, "s", ["repo-one"], []),
+        handoffs.addressed_to({"repo": "./"}, "s", [], []),
+    ),
+    (True, True),
+)
+check(
+    "with paths the root is a place again, for a session placed in it and for no other",
+    (
+        handoffs.addressed_to({"repo": ".", "paths": ["docs"]}, "s", ["repo-one"], []),
+        handoffs.addressed_to({"repo": ".", "paths": ["docs"]}, "s", ["."], []),
+        handoffs.addressed_to({"repo": ".", "paths": ["docs"]}, "s", ["."], ["plugin"]),
+    ),
+    (False, True, False),
+)
+check(
+    "it is described by who it reaches, under the cap, and with paths it is a place again",
+    (
+        handoffs.describe({"repo": "."}, 40),
+        handoffs.describe({"repo": "./"}, 3),
+        handoffs.describe({"repo": ".", "paths": ["docs"]}, 40),
+    ),
+    ("any session", "any +8 more chars", ".: docs"),
 )
 check(
     "and no other, whatever scope it is in",

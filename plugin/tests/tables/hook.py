@@ -428,8 +428,22 @@ MUTATIONS = [
     Mutation(
         module="hook",
         rule="a closed handoff is neither listed nor counted",
-        old="    pending = [pair for pair in stored if pair[1] != handoffs.CLOSED]",
-        new="    pending = list(stored)",
+        old="        if status != handoffs.CLOSED and shown_on(record, status)",
+        new="        if shown_on(record, status)",
+        caught_by="test_hook.py",
+    ),
+    Mutation(
+        module="hook",
+        rule="a handoff to every session is not shown on once somebody else has taken it (#149)",
+        old='        return root is not None and name in handoffs.takers(root, record["id"])',
+        new="        return True",
+        caught_by="test_hook.py",
+    ),
+    Mutation(
+        module="hook",
+        rule="but it is still shown to a session of the name that took it (#149)",
+        old='        return root is not None and name in handoffs.takers(root, record["id"])',
+        new="        return False",
         caught_by="test_hook.py",
     ),
     Mutation(

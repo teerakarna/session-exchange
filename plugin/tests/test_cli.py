@@ -688,6 +688,14 @@ with tempfile.TemporaryDirectory() as tmp:
     code, out = run(home, repo, "handoff", "post", "--path", "a", "--body", "x")
     check("--path without --repo is refused too", (code, "needs --repo" in out), (1, True))
 
+    # #149: --any is its own addressing, and is refused next to each of the others.
+    for other in (["--repo", "one"], ["--session", "s"], ["--path", "a"]):
+        code, out = run(home, repo, "handoff", "post", "--any", *other, "--body", "x")
+        check(
+            f"--any with {other[0]} is refused", (code, "--any is every session" in out), (1, True)
+        )
+    check("and none of those wrote anything", list(store_dir.iterdir()), [])
+
     code, out = run(home, repo, "handoff", "post", "--repo", "one", "--body", "   ")
     check("an empty body is refused", (code, "says nothing" in out), (1, True))
 
@@ -1232,6 +1240,92 @@ with tempfile.TemporaryDirectory() as tmp:
         "and a name is not resolved past it, since it could be a second session of that name",
         (code, "could not be read, so gamma may name more than one session" in out, new),
         (1, True, []),
+    )
+
+print("a handoff to every session under the root (#149)")
+
+with tempfile.TemporaryDirectory() as tmp:
+    # Stored as the root's own scope, so each record is read back as well as the output. With
+    # nobody else here the post says so, that being the last moment the sender is looking.
+    home, area, repo = fixture(tmp)
+    run(home, repo, "init")
+    stored = area / ".claude" / "exchange" / "handoffs"
+    claimed = area / ".claude" / "exchange" / "sessions"
+    claimed.mkdir(parents=True, exist_ok=True)
+
+    code, out = run(home, repo, "handoff", "post", "--any", "--body", "a second pair of eyes")
+    first = posted_id(out)
+    check(
+        "--any posts to the root's own scope and says who that is",
+        (code, read_json_or_empty(stored / f"{first}.json").get("to"), "to any session" in out),
+        (0, {"repo": "."}, True),
+    )
+    check(
+        "with no other session here it says nobody has been shown it",
+        ("no other session is running under this root" in out, "exchange claim --repo" in out),
+        (True, False),
+    )
+    code, out = run(home, repo, "handoff", "list")
+    check("the list says who it is for", "    to any session, from the-caller" in out, True)
+
+    # The poster's own claim is not somebody else, and every real session has one. Without it in
+    # the fixture, counting the poster as company would pass every check here.
+    (claimed / "real-one.json").write_text(
+        json.dumps(
+            {"session_id": "real-one", "cwd": str(repo), "updated_at": "2026-01-01T00:00:00Z"}
+        )
+    )
+    code, out = run(home, repo, "handoff", "post", "--any", "--body", "with a claim of my own")
+    check("the poster's own claim is not another session", "no other session" in out, True)
+
+    # A background job is running and holds a claim, and is still not a session that reads what a
+    # hook injects.
+    (claimed / "job-1.json").write_text(
+        json.dumps({"session_id": "job-1", "cwd": str(repo), "updated_at": "2026-01-01T00:00:00Z"})
+    )
+    (home / ".claude" / "sessions" / "job-1.json").write_text(
+        json.dumps({"pid": os.getppid(), "sessionId": "job-1", "kind": "bg", "cwd": str(repo)})
+    )
+    code, out = run(home, repo, "handoff", "post", "--any", "--body", "beside a job")
+    check("a background job is not another session", "no other session" in out, True)
+
+    # A claim that will not read may be a live session's, so nothing is said about who is here.
+    (claimed / "broken.json").write_text("{")
+    code, out = run(home, repo, "handoff", "post", "--any", "--body", "past a broken claim")
+    check("an unreadable claim is not read as nobody", "no other session" in out, False)
+    (claimed / "broken.json").unlink()
+
+    # A session that ended still has a claim file. Only a live one has been shown anything.
+    record = {"cwd": str(repo), "updated_at": "2026-01-01T00:00:00Z"}
+    (claimed / "gone.json").write_text(json.dumps({**record, "session_id": "gone"}))
+    code, out = run(home, repo, "handoff", "post", "--any", "--body", "again")
+    check("a claim left by a session that ended is nobody here", "no other session" in out, True)
+
+    (claimed / "peer-live.json").write_text(json.dumps({**record, "session_id": "peer-live"}))
+    (home / ".claude" / "sessions" / f"{os.getppid()}.json").write_text(
+        json.dumps({"pid": os.getppid(), "sessionId": "peer-live", "cwd": str(repo)})
+    )
+    code, out = run(home, repo, "handoff", "post", "--any", "--body", "and again")
+    check("with another session running there is no note", (code, "note:" in out), (0, False))
+
+    # An empty value next to --any is a variable that was not set, not a reason to tell everyone.
+    code, out = run(home, repo, "handoff", "post", "--any", "--session", "", "--body", "x")
+    check("--any with an empty --session is refused", (code, "--any is every" in out), (1, True))
+
+    # With paths the root is a place, as it was before, and says what it always said about that.
+    code, out = run(home, repo, "handoff", "post", "--repo", ".", "--path", "docs", "--body", "x")
+    check(
+        "--repo . with a path is a scope, not every session",
+        (code, "to any session" in out, "exchange claim --repo ." in out),
+        (0, False, True),
+    )
+
+    # `--repo .` is the same address typed the long way, and gets the same reply.
+    code, out = run(home, repo, "handoff", "post", "--repo", ".", "--body", "the long way")
+    check(
+        "--repo . is the same address",
+        (code, "to any session" in out, "exchange claim --repo" in out),
+        (0, True, False),
     )
 
 print("handoff show prints one handoff whole, with its moves (#130)")
