@@ -4,6 +4,13 @@ Format is [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning i
 [semver](https://semver.org/spec/v2.0.0.html). 0.1.0 was written by hand; from the next release on,
 each section is generated from the commits it ships.
 
+## [0.4.1](https://github.com/teerakarna/session-exchange/compare/v0.4.0...v0.4.1) (2026-12-11)
+
+
+### Fixed
+
+* a clear applies before an add or replace, so claim --clear-repos --repo keeps the new value ([#146](https://github.com/teerakarna/session-exchange/issues/146)) ([#147](https://github.com/teerakarna/session-exchange/issues/147)) ([e152a3f](https://github.com/teerakarna/session-exchange/commit/e152a3fd52529b026362c40be8e55faa68808b16))
+
 ## [0.4.0](https://github.com/teerakarna/session-exchange/compare/v0.3.4...v0.4.0) (2026-11-13)
 
 
