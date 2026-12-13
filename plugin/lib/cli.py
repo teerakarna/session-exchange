@@ -645,11 +645,40 @@ def _repo_note(root, repo):
     )
 
 
+def _anyone_note(root, own_id):
+    """A note when nobody else holds a claim under this root right now, else None. #149.
+
+    Posted to every session with no other session here, the handoff is read by nobody until one
+    starts, and this is the last moment the sender is looking. By the claims and the registry, as
+    `show` reads who is here. Swallows what `_repo_note` swallows, for the same reason: it runs
+    after the handoff is on disk.
+    """
+    try:
+        held, problems = claims.load_all(root)
+        if problems:
+            # A claim that would not read may be a live session's, and saying nobody is here past
+            # it is the guess `_session_target` refuses to make.
+            return None
+        # Peers, as `presence` counts who is here: a background job is not a session that reads
+        # what a hook injects, and its claim is not the poster's id either.
+        live = {row.get("sessionId") for row in registry.entries()}
+    except (OSError, RuntimeError, ValueError):
+        return None
+    if any(c["session_id"] != own_id and c["session_id"] in live for c in held):
+        return None
+    return (
+        "  note: no other session is running under this root right now, so nobody has been shown "
+        "this; the next one to start will be"
+    )
+
+
 def cmd_handoff_post(args):
     resolution = _resolved(args)
     if resolution is None:
         return 1
-    to, problem = handoffs.to_scope(repo=args.repo, paths=args.path, session_id=args.session)
+    to, problem = handoffs.to_scope(
+        repo=args.repo, paths=args.path, session_id=args.session, anyone=args.any
+    )
     if problem:
         print(f"problem: {problem}")
         return 1
@@ -683,7 +712,11 @@ def cmd_handoff_post(args):
     # are reading the reply - but it is the same call the list makes, so it takes the same cap.
     config, config_problem = store.config(resolution.root)
     print(f"posted {record['id']} to {handoffs.describe(record['to'], config['max_focus_chars'])}")
-    if "repo" in record["to"]:
+    if handoffs.everyone(record["to"]):
+        anyone_note = _anyone_note(resolution.root, own.get("sessionId"))
+        if anyone_note:
+            print(anyone_note)
+    elif "repo" in record["to"]:
         repo_note = _repo_note(resolution.root, record["to"]["repo"])
         if repo_note:
             print(repo_note)
@@ -719,6 +752,9 @@ def _transition(args, status):
         print(f"problem: {problem}")
         return 1
     print(f"{args.id} is now {move['status']}")
+    twice = handoffs.taken_twice_note(resolution.root, args.id, move)
+    if twice:
+        print(twice)
     return 0
 
 
@@ -1035,6 +1071,9 @@ def build_parser():
     hpost.add_argument("--repo", help="root-relative repository directory")
     hpost.add_argument("--path", action="append", default=[], help="repeatable; narrows --repo")
     hpost.add_argument("--session", help="one live session, by id or name, instead of a scope")
+    hpost.add_argument(
+        "--any", action="store_true", help="every other session under this root, instead of a scope"
+    )
     hpost.add_argument("--body", required=True, help="markdown; `-` reads stdin")
     hpost.set_defaults(func=cmd_handoff_post)
 

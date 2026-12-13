@@ -285,8 +285,18 @@ def addressed(stored, session_id, repos, paths):
     A session with no id in its payload posted nothing anyone could tell was its own, so nothing is
     left out for that reason. Without the guard, every handoff whose sender had no id either would
     compare `None` with `None` and vanish.
+
+    One addressed to every session is the exception to "accepted as well" (#149). Once somebody
+    has taken it, showing it on is a row in every session under the root until it is closed, so it
+    is shown to nobody, the taker included: a move records the taker's name and not an id, and a
+    name is not enough to find that session again (#150). `exchange handoff show <id>` reads it.
     """
-    pending = [pair for pair in stored if pair[1] != handoffs.CLOSED]
+    pending = [
+        (record, status)
+        for record, status in stored
+        if status != handoffs.CLOSED
+        and not (status == handoffs.ACCEPTED and handoffs.everyone(record["to"]))
+    ]
     mine = [
         (record, status)
         for record, status in pending

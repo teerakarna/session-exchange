@@ -1532,9 +1532,10 @@ with tempfile.TemporaryDirectory() as tmp:
     )
     check("a session at the root itself is in . only", seen(root), ["h-dot"])
     check(
-        "a repo nested inside a folder is its own scope, not the folder",
+        "a repo nested inside a folder is its own scope, not the folder, and gets only what is "
+        "for everyone",
         seen(root / "area-a" / "inner" / "area-b"),
-        [],
+        ["h-dot"],
     )
     check(
         "a worktree of the root places its sessions by folder too",
@@ -1549,6 +1550,71 @@ with tempfile.TemporaryDirectory() as tmp:
         "a session that claimed a path under its folder still gets a handoff to that folder's path",
         "h-sub" in seen(root / "area-a", session="pathed"),
         True,
+    )
+
+with tempfile.TemporaryDirectory() as tmp:
+    # #149: a handoff to every session, in a root that holds several repos. It reaches a session
+    # wherever it is, in a repo or in none, except the one that posted it. Once somebody has taken
+    # it, it is shown to nobody.
+    home, root, repo = handoff_fixture(tmp)
+    (root / "elsewhere").mkdir()
+    ids = ("h-any", "h-any-own", "h-any-taken", "h-any-closed", "h-any-docs")
+    for hid, to, status, sender in (
+        ("h-any", {"repo": "."}, None, {}),
+        ("h-any-own", {"repo": "."}, None, {"session_id": "me"}),
+        ("h-any-taken", {"repo": "."}, handoffs.ACCEPTED, {}),
+        ("h-any-closed", {"repo": "."}, handoffs.CLOSED, {}),
+        ("h-any-docs", {"repo": ".", "paths": ["docs"]}, None, {}),
+    ):
+        handoffs.post(root, to, hid, str(root), handoff_id=hid, **sender)
+        if status:
+            handoffs.set_status(root, hid, status, by="the-taker")
+
+    def seen(cwd, session="me"):
+        _, out = run("SessionStart", {"session_id": session, "cwd": str(cwd)}, home)
+        return sorted(
+            r.split()[1] for r in context_rows(out) if r.split()[1:2] and r.split()[1] in ids
+        )
+
+    check(
+        "a handoff to every session reaches one in a repo, and a taken or closed one does not",
+        seen(repo / "plugin"),
+        ["h-any"],
+    )
+    check("and one in a plain folder", seen(root / "elsewhere"), ["h-any"])
+    check("and one at the root itself", seen(root), ["h-any"])
+    register(home, "peer", os.getppid())
+    check(
+        "another session is shown the one `me` posted, which `me` is not",
+        seen(root / "elsewhere", session="peer"),
+        ["h-any", "h-any-own"],
+    )
+    check(
+        "it is rendered as who it reaches",
+        any(
+            r.startswith("- h-any (open)") and ", to any session: " in r
+            for r in context_rows(
+                run("SessionStart", {"session_id": "me", "cwd": str(repo / "plugin")}, home)[1]
+            )
+        ),
+        True,
+    )
+    # Nobody, the taker included: a move records a name, which does not find that session again.
+    put_claim(root, "taker", name="the-taker")
+    register(home, "taker", os.getppid(), name="the-taker")
+    check(
+        "nor is the session that took one shown it",
+        seen(repo / "plugin", session="taker"),
+        ["h-any", "h-any-own"],
+    )
+    # A scoped one is different, and stays on as before: whoever took it is placed in the scope.
+    handoffs.post(root, {"repo": "repo"}, "scoped", str(root), handoff_id="h-scoped")
+    handoffs.set_status(root, "h-scoped", handoffs.ACCEPTED, by="the-taker")
+    ids += ("h-scoped",)
+    check(
+        "an accepted handoff to a repo is still shown there",
+        seen(repo / "plugin"),
+        ["h-any", "h-scoped"],
     )
 
 with tempfile.TemporaryDirectory() as tmp:
@@ -1578,15 +1644,13 @@ with tempfile.TemporaryDirectory() as tmp:
 with tempfile.TemporaryDirectory() as tmp:
     home, root, repo = handoff_fixture(tmp)
     # A bare repo's worktree, which points into `bare.git/worktrees`. There is no main tree to be
-    # in, and taking the bare repo's parent for one would make it the root, which `.` addresses.
+    # in, and taking the bare repo's parent for one would make it the root. Asked of `where`
+    # directly: a handoff to `.` used to show it, and since #149 that reaches every session.
     (root / "bare.git" / "worktrees" / "wt").mkdir(parents=True)
     tree = root / "wt"
     tree.mkdir()
     (tree / ".git").write_text("gitdir: ../bare.git/worktrees/wt\n")
-    handoffs.post(root, {"repo": "."}, "the whole thing", str(root), handoff_id="h-root")
-    code, out = run("SessionStart", {"session_id": "me", "cwd": str(tree)}, home)
-    listed = [r.split()[1] for r in context_rows(out) if r.startswith("- h-")]
-    check("a bare repo's worktree is not taken for the root", "h-root" in listed, False)
+    check("a bare repo's worktree is not taken for the root", hook.where(root, {}, tree)[0], ["wt"])
 
 with tempfile.TemporaryDirectory() as tmp:
     home, root, repo = handoff_fixture(tmp)
@@ -1638,6 +1702,24 @@ def post_later(root, handoff_id, to, minute, **sender):
     )
     assert problem is None, problem
 
+
+with tempfile.TemporaryDirectory() as tmp:
+    # #149: one for every session is news once, like any other, and not at all once it is taken.
+    home, root, repo = handoff_fixture(tmp)
+    run("SessionStart", {"session_id": "me", "cwd": str(repo / "plugin")}, home)
+    post_later(root, "h-any", {"repo": "."}, 1)
+    code, out = run("Stop", stop_payload(repo), home)
+    check(
+        "a handoff to every session posted mid-session is reported",
+        [r.split()[1] for r in context_rows(out) if r.startswith("- ")],
+        ["h-any"],
+    )
+    code, out = run("Stop", stop_payload(repo), home)
+    check("once", (code, out), (0, None))
+    post_later(root, "h-any-taken", {"repo": "."}, 2)
+    handoffs.set_status(root, "h-any-taken", handoffs.ACCEPTED, by="someone")
+    code, out = run("Stop", stop_payload(repo), home)
+    check("and one somebody else took first is not reported at all", (code, out), (0, None))
 
 with tempfile.TemporaryDirectory() as tmp:
     home, root, repo = handoff_fixture(tmp)

@@ -201,6 +201,24 @@ kept as plain folders, places a session in `.` and also in the top-level folder 
 A repo nested inside `my-area/` is still its own scope and is not reached by `--repo my-area`.
 A scope no session would be placed in is posted with a note saying so.
 
+`--any` is for something whoever is here can pick up, and addresses every session under the root
+except the one posting, whichever repo each is in:
+
+```sh
+exchange handoff post --any --body "Could someone who is not me read the migration notes in the wiki?"
+```
+
+It is the root's own scope, so `--repo .` is the same address in every layout. A session on an older
+version of the plugin reads it as that scope: it does not see it in a root holding several repos,
+and in a root that is one repo it sees it, and goes on seeing it once taken. Each other session is
+shown it while it is open, at session start or after the turn it arrives in. The first to `accept`
+has it and a later `accept` is refused, after it is closed too. Two made at the same moment are both
+recorded, and the one that can see the other is told. Once it is taken it is shown to nobody, the
+taker included, since a move records a name and not an id. It stays in `exchange handoff list` until
+it is closed, and `exchange handoff show <id>` reads it, which the taker needs when the list is too
+long to include it. Posted with nobody else running, it says so. With `--path` as well, `--repo .`
+is a place again and not every session.
+
 Posting never overwrites: an id already on disk is a refusal, because a silently dropped handoff is
 invisible at both ends. The refusal is the filesystem's rather than a check the code runs first, since
 a check and then a write has a window in between that two senders can both fit through.

@@ -428,8 +428,22 @@ MUTATIONS = [
     Mutation(
         module="hook",
         rule="a closed handoff is neither listed nor counted",
-        old="    pending = [pair for pair in stored if pair[1] != handoffs.CLOSED]",
-        new="    pending = list(stored)",
+        old="        if status != handoffs.CLOSED\n",
+        new="        if True\n",
+        caught_by="test_hook.py",
+    ),
+    Mutation(
+        module="hook",
+        rule="a handoff to every session is not shown on once somebody has taken it (#149)",
+        old='        and not (status == handoffs.ACCEPTED and handoffs.everyone(record["to"]))\n',
+        new="",
+        caught_by="test_hook.py",
+    ),
+    Mutation(
+        module="hook",
+        rule="only one to every session drops on accept, a scoped one stays (#149)",
+        old='        and not (status == handoffs.ACCEPTED and handoffs.everyone(record["to"]))\n',
+        new="        and status != handoffs.ACCEPTED\n",
         caught_by="test_hook.py",
     ),
     Mutation(
