@@ -379,7 +379,14 @@ MUTATIONS = [
     Mutation(
         module="hook",
         rule="the stale count says where the files are, since nothing removes them",
-        old='            f"{store.printable(str(store.sessions_dir(root)))}"',
+        old='            f"{store.printable(str(store.sessions_dir(root)))} and under "',
+        new='            f" and under "',
+        caught_by="test_hook.py",
+    ),
+    Mutation(
+        module="hook",
+        rule="and names the state directory too, or doctor reports what a crash left (#153)",
+        old='            f"{store.printable(str(store.state_dir(root)))}"',
         new='            f""',
         caught_by="test_hook.py",
     ),

@@ -197,7 +197,10 @@ def presence(root, held, session_id, config, rows):
         out.append(
             f"[{hookio.PREFIX}] {len(stale)} claim(s) left by sessions no longer running. "
             f"`exchange show` lists them; once sure they are gone, delete their files under "
-            f"{store.printable(str(store.sessions_dir(root)))}"
+            f"{store.printable(str(store.sessions_dir(root)))} and under "
+            # Both halves of a claim since #153: a crash skips SessionEnd and leaves both, and
+            # deleting one leaves the other for `doctor` to report.
+            f"{store.printable(str(store.state_dir(root)))}"
         )
     return out
 

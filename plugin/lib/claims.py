@@ -283,10 +283,11 @@ def load_all(root):
 def state_faults(root):
     """State files that are wrong, as problems: unreadable, or with no claim beside them.
 
-    The second is the one race the split leaves (#153): a Stop hook that read the claim just before
-    SessionEnd removed it writes the state back afterwards. Nothing reads such a file until a claim
-    is made for the same id. Reported here for `doctor` rather than on every session start, like
-    every fault in a file nothing renders.
+    The second has more than one cause, so the line does not guess at one: the race the split leaves
+    (#153), where a Stop hook that read the claim just before SessionEnd removed it writes the state
+    back afterwards, or a claim deleted by hand without its state, after a crash or for any other
+    reason. Nothing reads such a file until a claim is made for the same id. Reported here for
+    `doctor` rather than on every session start, like every fault in a file nothing renders.
     """
     found, problems = store.names(store.state_dir(root), "*.json")
     for state in found:
@@ -294,8 +295,8 @@ def state_faults(root):
             continue
         if not (store.sessions_dir(root) / state.name).exists():
             problems.append(
-                f"state/{store.printable(state.name)} has no claim beside it: a hook wrote it "
-                "after its session ended. Nothing reads it. Safe to delete."
+                f"state/{store.printable(state.name)} has no claim beside it: its claim is gone. "
+                "Nothing reads it. Safe to delete."
             )
             continue
         _, problem = store.read_json(state, STATE_SCHEMA)

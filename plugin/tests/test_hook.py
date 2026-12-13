@@ -1222,10 +1222,12 @@ with tempfile.TemporaryDirectory() as tmp:
         False,
     )
     sessions = root / ".claude" / "exchange" / "sessions"
+    state = root / ".claude" / "exchange" / "state"
     check(
-        "the dead one is counted, the job is not, and the line says where the files are",
+        "the dead one is counted, the job is not, and the line says where both halves are",
         "[session-exchange] 1 claim(s) left by sessions no longer running. `exchange show` lists "
-        f"them; once sure they are gone, delete their files under {sessions}" in rows,
+        f"them; once sure they are gone, delete their files under {sessions} and under {state}"
+        in rows,
         True,
     )
 
