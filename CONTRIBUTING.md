@@ -412,6 +412,9 @@ PR computing the next semver bump and changelog from commits since the last rele
 that PR is the release. This project has never cut one yet, so the first merge of that PR is also
 the first tag.
 
+Before 1.0, a breaking change bumps the minor version and not the major, as `feat` does. That is
+`bump-minor-pre-major` in `release-please-config.json`, and `test_plugin_layout.py` fails without it.
+
 Two things about that PR that are not automatic. It needs "Allow GitHub Actions to create and approve
 pull requests" ticked under Settings > Actions > General, or the workflow fails and no PR appears.
 And it is opened with the workflow's own token, which by GitHub's design starts no workflow run, so

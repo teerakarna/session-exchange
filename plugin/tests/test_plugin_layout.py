@@ -54,6 +54,16 @@ check(
     {"type": "json", "path": "plugin/.claude-plugin/plugin.json", "jsonpath": "$.version"} in extra,
     True,
 )
+# Without this, one breaking commit before 1.0 releases 1.0.0.
+check(
+    "a breaking change before 1.0 does not release 1.0.0",
+    # The package's own setting wins over the top-level one, so both places are read.
+    (release or {})
+    .get("packages", {})
+    .get(".", {})
+    .get("bump-minor-pre-major", (release or {}).get("bump-minor-pre-major")),
+    True,
+)
 released, problem = load(REPO / ".release-please-manifest.json")
 check("the release-please manifest parses", problem, None)
 check(
