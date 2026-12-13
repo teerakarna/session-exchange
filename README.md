@@ -62,14 +62,17 @@ State under a root:
 
 | Written by | Format | Path |
 |---|---|---|
-| Hooks and CLI | JSON, schema'd | `<root>/.claude/exchange/sessions/<session_id>.json` |
+| `exchange claim` | JSON, schema'd | `<root>/.claude/exchange/sessions/<session_id>.json` |
+| The session's own hooks | JSON, schema'd | `<root>/.claude/exchange/state/<session_id>.json` |
 | Hooks and CLI | JSON, schema'd | `<root>/.claude/exchange/handoffs/<id>.json` |
 | Hooks and CLI | JSON, schema'd | `<root>/.claude/exchange/handoffs/<id>.d/<after>-<suffix>.json` |
 | Humans and sessions | Markdown | `<root>/.claude/exchange/EXCHANGE.md` |
 
 One file per writer, never a shared append target: concurrent writers otherwise contend, and it is also
-why nothing here needs a lock. A claim has one writer by nature - the session it describes. A handoff
-has two, the sender and whichever session accepts or closes it, which is why a status change is a file
+why nothing here needs a lock. A claim looks as though it has one writer, the session it describes,
+but the session writes it through `exchange claim` and its hooks write where it is and what it has been
+shown, so those are two files: the claim, and a state file beside it that only the hooks write. A
+reader puts them back together. A handoff has two writers, the sender and whichever session accepts or closes it, which is why a status change is a file
 of its own under `handoffs/<id>.d/` rather than a field the second writer edits into the first one's
 file. The record is written once and never again. No regex ever
 parses hand-typed structure again. The markdown keeps narrative, decisions and history, which is what a

@@ -5,6 +5,13 @@ from .shape import Mutation
 MUTATIONS = [
     Mutation(
         module="hook",
+        rule="Stop with an unreadable state file records no seen list it did not show (#153)",
+        old="    if claim is None or state_problem:",
+        new="    if claim is None:",
+        caught_by="test_hook.py",
+    ),
+    Mutation(
+        module="hook",
         rule="Stop does not rewrite the claim when what was shown has not changed",
         old="    if (seen is None or kept != known) and claims.mark_seen(root, session_id, kept):",
         new="    if claims.mark_seen(root, session_id, kept):",

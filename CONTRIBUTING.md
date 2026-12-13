@@ -226,8 +226,8 @@ registry has no entry for: another session, or a detached process from your own 
 ( (sleep 2; exchange handoff post --session <id-or-name> --body test) & )
 ```
 
-On the next turn Stop should report it once through `additionalContext`, record it on the claim's
-`handoffs_seen`, and stay silent on the turn after.
+On the next turn Stop should report it once through `additionalContext`, record it in the
+session's state file (`state/<session_id>.json`, `handoffs_seen`), and stay silent on the turn after.
 
 ## What runs when, and how to run it yourself
 

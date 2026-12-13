@@ -239,9 +239,12 @@ def cmd_claim(args):
     # The display name is looked up for the id being claimed as, not for this process. With
     # `--session` those are different, and borrowing the caller's name would label someone else's
     # claim with it and then show it to everyone as stale.
+    #
+    # `create`, not `seed`: the hooks' state file is theirs alone (#153), so this writes only the
+    # claim, and only if there is none.
     known = registry.by_session_id(session_id) or {}
     if not claims.path(resolution.root, session_id).is_file():
-        claims.seed(resolution.root, session_id, args.cwd, name=known.get("name"))
+        claims.create(resolution.root, session_id, args.cwd, name=known.get("name"))
 
     claim, problem = claims.update(
         resolution.root,
@@ -461,6 +464,7 @@ def cmd_doctor(args):
         *handoffs.unconverted(root),
         *handoffs.unresolved(root),
         *handoffs.orphan_moves(root),
+        *claims.state_faults(root),
         *store.litter(root),
     ]
     print(f"store     {len(store_problems)} fault(s) in the records and the files under them")

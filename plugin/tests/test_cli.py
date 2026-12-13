@@ -983,6 +983,9 @@ with tempfile.TemporaryDirectory() as tmp:
     exchange = area / ".claude" / "exchange"
     (exchange / "handoffs" / f"{handoff_id}.d" / ".tmp-999-0001-abcdef.json").write_text("{")
     (exchange / "sessions" / ".tmp-999-real-one.json").write_text("{")
+    # And the hooks' half of a claim, which is a third directory since #153.
+    (exchange / "state").mkdir()
+    (exchange / "state" / ".tmp-999-state-one.json").write_text("{")
     # And the directory above both, which is where the marker is staged. An `init` killed between
     # the write and the link leaves this one, and it was the case the first cut of the sweep missed
     # while its own docstring said "every directory this store writes into".
@@ -996,14 +999,15 @@ with tempfile.TemporaryDirectory() as tmp:
     )
     code, out = run(home, repo, "doctor")
     check(
-        "doctor names all three: the handoff moves, the claims, and the marker's own directory",
+        "doctor names all four: the moves, the claims, their state and the marker's directory",
         (
             code,
             ".tmp-999-0001-abcdef.json" in out,
             ".tmp-999-real-one.json" in out,
+            ".tmp-999-state-one.json" in out,
             ".tmp-999-marker-x.json" in out,
         ),
-        (1, True, True, True),
+        (1, True, True, True, True),
     )
     check("and says it is safe to delete them", "Safe to delete" in out, True)
     check(
@@ -1011,6 +1015,30 @@ with tempfile.TemporaryDirectory() as tmp:
         "move(s) with no" in out,
         False,
     )
+
+with tempfile.TemporaryDirectory() as tmp:
+    # #153's one leftover race: a Stop hook that read the claim just before SessionEnd removed it
+    # writes the state back afterwards. Nothing reads it, so doctor is the only place it shows.
+    home, area, repo = fixture(tmp)
+    run(home, repo, "init")
+    exchange = area / ".claude" / "exchange"
+    (exchange / "state").mkdir()
+    (exchange / "sessions").mkdir(exist_ok=True)
+    for sid in ("ghost", "alive"):
+        (exchange / "state" / f"{sid}.json").write_text(
+            json.dumps({"session_id": sid, "cwd": str(repo), "updated_at": "2026-12-13T00:00:00Z"})
+        )
+    (exchange / "sessions" / "alive.json").write_text(
+        json.dumps({"session_id": "alive", "cwd": str(repo), "updated_at": "2026-12-13T00:00:00Z"})
+    )
+    code, out = run(home, repo, "doctor")
+    check(
+        "doctor names a state file with no claim, and not one that has its claim",
+        (code, "state/ghost.json has no claim" in out, "alive.json has no claim" in out),
+        (1, True, False),
+    )
+    code, out = run(home, repo, "show")
+    check("and show does not render it as a session", "ghost" in out, False)
 
 
 print("a --repo no session would be placed in says so when posted (#129)")

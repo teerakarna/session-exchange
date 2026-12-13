@@ -8,6 +8,14 @@ session remembering to.
 
 Claims inform and never block. Every collision on record was someone not reading, and a lock on a
 path would be a new failure mode bought with no measured benefit.
+
+A claim is two files with one writer each (#153). `sessions/<id>.json` is what the session said,
+and after it is created only `exchange claim` writes it. `state/<id>.json` is what the session's
+hooks learned - where it is, its branch, its name, which handoffs it was shown - and only those
+hooks write it, SessionStart and Stop, which never run at once. As one file, every hook write was
+a read and a whole rewrite, so an `exchange claim` landing in between was lost, or the hook's own
+seen list was, and a SessionEnd removal could be written back. Readers get the two put together by
+`merged`, and nothing outside this module needs to know there are two.
 """
 
 from __future__ import annotations
@@ -18,12 +26,67 @@ import store
 import validate
 
 SCHEMA = validate.load("claim")
+STATE_SCHEMA = validate.load("state")
 
 LIST_FIELDS = ("repos", "paths", "tickets")
+
+# What a reader takes from the state file over the claim's copy. `handoffs_seen` too, though a claim
+# only carries one if a plugin from before the split wrote it.
+STATE_FIELDS = ("cwd", "git_branch", "name", "handoffs_seen")
 
 
 def path(root, session_id):
     return store.sessions_dir(root) / f"{session_id}.json"
+
+
+def state_path(root, session_id):
+    return store.state_dir(root) / f"{session_id}.json"
+
+
+def merged(claim, state):
+    """The claim as a reader sees it: the session's own words, with the hooks' facts over them.
+
+    A missing `git_branch` or `handoffs_seen` in the state file is an answer, not a gap: the
+    session is detached now, or has not been shown anything yet, and the claim's older copy would
+    say otherwise. With no state file at all the claim is all there is, which is how a claim written
+    before the split still reads.
+    """
+    if state is None:
+        return claim
+    view = {k: v for k, v in claim.items() if k not in ("git_branch", "handoffs_seen")}
+    view.update((field, state[field]) for field in STATE_FIELDS if field in state)
+    return view
+
+
+def _fresh(session_id, cwd, name):
+    """A new claim, from what the payload knows."""
+    claim = {"session_id": session_id, "cwd": str(cwd), "updated_at": store.now()}
+    if name:
+        claim["name"] = name
+    branch = git_branch(cwd)
+    if branch:
+        claim["git_branch"] = branch
+    return claim
+
+
+def create(root, session_id, cwd, name=None):
+    """Write a claim for a session that has none. Returns a problem, or None.
+
+    For `exchange claim` before its update, so that a claim made before SessionStart has seeded one
+    still lands. Create-only, so a claim the hook wrote in the same moment is kept rather than
+    replaced, and either way only one of the two ever exists.
+
+    A leftover state file for this id (see `state_faults`) is left where it is, and is laid over
+    this claim until a seed replaces it. Removing it here was tried, and it can remove the state a
+    seed for the same id has just written, which is the lost write this split exists to stop. The
+    leftover needs a Stop hook to lose a race with SessionEnd and then `--session` naming the ended
+    id, and `doctor` names it.
+    """
+    session_id = store.safe_id(session_id)
+    if session_id is None:
+        return "session id is missing or not usable as a filename; claim not written"
+    problem = store.create_json(path(root, session_id), _fresh(session_id, cwd, name), SCHEMA)
+    return None if problem and problem.endswith(store.EXISTS) else problem
 
 
 def git_branch(cwd):
@@ -51,31 +114,51 @@ def git_branch(cwd):
 
 
 def seed(root, session_id, cwd, name=None):
-    """Create a claim from what the hook payload already knows.
+    """Make sure a session has a claim, and record what the hook payload knows in its state file.
 
-    Keeps an existing `focus`, `repos`, `paths` and `tickets` if there is one: SessionStart fires on
-    resume and on compact as well as on startup, and wiping what the session said about itself
-    because its context was compacted would be a regression the session cannot see.
+    Never rewrites a claim that reads. SessionStart fires on resume and on compact as well as on
+    startup, and wiping what the session said about itself because its context was compacted would
+    be a regression the session cannot see; rewriting it to refresh the branch was how an `exchange
+    claim` made in the same moment got lost (#153). A claim that cannot be read is replaced, as it
+    always was, and the problem is still returned.
 
-    Returns `(claim, problem)`.
+    Returns `(claim, problem)`, the claim being what `load` would give.
     """
     session_id = store.safe_id(session_id)
     if session_id is None:
         return None, "session id is missing or not usable as a filename; claim not written"
 
-    existing, problem = store.read_json(path(root, session_id), SCHEMA)
-    claim = dict(existing) if existing else {}
-    claim.update(session_id=session_id, cwd=str(cwd), updated_at=store.now())
+    claim, problem = store.read_json(path(root, session_id), SCHEMA)
+    made = False
+    if claim is None:
+        claim = _fresh(session_id, cwd, name)
+        write = store.write_json if problem else store.create_json
+        written = write(path(root, session_id), claim, SCHEMA)
+        made = written is None and not problem
+        if written and written.endswith(store.EXISTS):
+            claim, written = store.read_json(path(root, session_id), SCHEMA)
+        if written or claim is None:
+            return None, written or "claim was removed while it was being seeded"
+
+    # The name and the seen list carry over from the last start, or from the claim when this is
+    # the first start since the split: a session that was running across the upgrade has its seen
+    # list on the claim, and dropping it would announce every handoff it has already been shown.
+    #
+    # Not from a state file that was here before this call made the claim, though: with no claim it
+    # was a leftover from an ended session, and its seen list would hide handoffs that are new. A
+    # claim that was unreadable and has been replaced is not that: its state is this session's.
+    previous = None if made else store.read_json(state_path(root, session_id), STATE_SCHEMA)[0]
+    carried = previous or claim
+    state = {k: carried[k] for k in ("name", "handoffs_seen") if k in carried}
+    state.update(session_id=session_id, cwd=str(cwd), updated_at=store.now())
     if name:
-        claim["name"] = name
+        state["name"] = name
     branch = git_branch(cwd)
     if branch:
-        claim["git_branch"] = branch
-    elif "git_branch" in claim:
-        del claim["git_branch"]
+        state["git_branch"] = branch
 
-    write_problem = store.write_json(path(root, session_id), claim, SCHEMA)
-    return (None, write_problem) if write_problem else (claim, problem)
+    write_problem = store.write_json(state_path(root, session_id), state, STATE_SCHEMA)
+    return (None, write_problem) if write_problem else (merged(claim, state), problem)
 
 
 def update(root, session_id, focus=None, add=None, replace=None, clear_fields=()):
@@ -109,14 +192,25 @@ def update(root, session_id, focus=None, add=None, replace=None, clear_fields=()
     claim["updated_at"] = store.now()
 
     write_problem = store.write_json(path(root, session_id), claim, SCHEMA)
-    return (None, write_problem) if write_problem else (claim, None)
+    if write_problem:
+        return None, write_problem
+    # Echoed back to the person who typed the command, so it has to be what `show` would say: the
+    # claim's own `name` is from when it was created, and a rename since is in the state file.
+    state, _ = store.read_json(state_path(root, session_id), STATE_SCHEMA)
+    return merged(claim, state), None
 
 
 def mark_seen(root, session_id, ids):
     """Record which handoffs this session has been shown. Returns a problem, or None.
 
     Not `update`: that is a session saying something about itself, and bumps `updated_at`. This is
-    the hook keeping its own place, so the claim reads as unchanged to anyone looking at it.
+    the hook keeping its own place, so it goes in the state file and the claim is only read. A state
+    file that is missing or unreadable is rebuilt from the claim rather than refused, which is the
+    first Stop after the upgrade for a session that was already running.
+
+    Reads the claim first so that a session with none still gets the problem it always did. That
+    leaves one window: a SessionEnd landing between the read and the write leaves a state file with
+    no claim. Nothing renders it, and `state_faults` reports it.
     """
     session_id = store.safe_id(session_id)
     if session_id is None:
@@ -124,8 +218,15 @@ def mark_seen(root, session_id, ids):
     claim, problem = store.read_json(path(root, session_id), SCHEMA)
     if claim is None:
         return problem or "no claim for this session yet; it is seeded at session start"
-    claim["handoffs_seen"] = sorted(ids)
-    return store.write_json(path(root, session_id), claim, SCHEMA)
+    state, _ = store.read_json(state_path(root, session_id), STATE_SCHEMA)
+    if state is None:
+        state = {
+            k: claim[k]
+            for k in ("session_id", "cwd", "updated_at", "name", "git_branch")
+            if k in claim
+        }
+    state = dict(state, handoffs_seen=sorted(ids))
+    return store.write_json(state_path(root, session_id), state, STATE_SCHEMA)
 
 
 def clear(root, session_id):
@@ -141,12 +242,66 @@ def clear(root, session_id):
         path(root, session_id).unlink(missing_ok=True)
     except OSError as exc:
         return f"could not clear claim: {exc}"
+    # The claim first: once it is gone nothing renders the session, so a state file this fails to
+    # remove is a leftover `state_faults` reports rather than a session that reads as live.
+    try:
+        state_path(root, session_id).unlink(missing_ok=True)
+    except OSError as exc:
+        return f"could not clear the claim's state file: {exc}"
     return None
 
 
+def load(root, session_id):
+    """One session's claim with its state laid over it, or None. Returns `(claim, problem)`.
+
+    An unreadable state file is reported and the claim is still returned on its own, which is what
+    a reader got before the split: the session said where it is working whatever its hooks did.
+    """
+    claim, problem = store.read_json(path(root, session_id), SCHEMA)
+    if claim is None:
+        return None, problem
+    state, state_problem = store.read_json(state_path(root, session_id), STATE_SCHEMA)
+    return merged(claim, state), state_problem
+
+
 def load_all(root):
-    """Every claim under this root, plus problems. Never one without the other."""
-    return store.read_all(store.sessions_dir(root), SCHEMA)
+    """Every claim under this root, plus the ones that would not read. Never one without the other.
+
+    States are matched to claims by filename, which is the session id both were written under, and
+    a state with no claim is not a session: SessionEnd removed the claim.
+
+    A state file that cannot be read is not in the problems. Callers read these as "a claim could
+    not be read, so a session may be missing", and a claim with a bad state is not missing: it reads
+    as its own words, as it did before the split. `state_faults` reports it, for `doctor`.
+    """
+    held, problems = store.read_all(store.sessions_dir(root), SCHEMA)
+    found, _ = store.read_each(store.state_dir(root), STATE_SCHEMA)
+    states = {p.stem: state for p, state in found}
+    return [merged(claim, states.get(claim["session_id"])) for claim in held], problems
+
+
+def state_faults(root):
+    """State files that are wrong, as problems: unreadable, or with no claim beside them.
+
+    The second is the one race the split leaves (#153): a Stop hook that read the claim just before
+    SessionEnd removed it writes the state back afterwards. Nothing reads such a file until a claim
+    is made for the same id. Reported here for `doctor` rather than on every session start, like
+    every fault in a file nothing renders.
+    """
+    found, problems = store.names(store.state_dir(root), "*.json")
+    for state in found:
+        if state.name.startswith(store.TMP_PREFIX):
+            continue
+        if not (store.sessions_dir(root) / state.name).exists():
+            problems.append(
+                f"state/{store.printable(state.name)} has no claim beside it: a hook wrote it "
+                "after its session ended. Nothing reads it. Safe to delete."
+            )
+            continue
+        _, problem = store.read_json(state, STATE_SCHEMA)
+        if problem:
+            problems.append(f"state/{problem}")
+    return problems
 
 
 # The four below are the claim half of #47, and they are here for the same reason the handoff half

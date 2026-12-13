@@ -156,8 +156,8 @@ MUTATIONS = [
     Mutation(
         module="store",
         rule="in every directory this store writes into, not only the handoffs",
-        old="    directories = [marker_path(root).parent, sessions_dir(root), handoffs_dir(root)]",
-        new="    directories = [marker_path(root).parent, handoffs_dir(root)]",
+        old="        sessions_dir(root),\n",
+        new="",
         caught_by="test_cli.py",
     ),
     # And the directory above both, which is where the marker is staged, so an `init` killed between
@@ -167,8 +167,16 @@ MUTATIONS = [
     Mutation(
         module="store",
         rule="including the one the marker itself is staged into, above the records",
-        old="    directories = [marker_path(root).parent, sessions_dir(root), handoffs_dir(root)]",
-        new="    directories = [sessions_dir(root), handoffs_dir(root)]",
+        old="        marker_path(root).parent,\n",
+        new="",
+        caught_by="test_cli.py",
+    ),
+    # And the hooks' half of a claim, a directory of its own since #153.
+    Mutation(
+        module="store",
+        rule="including the state files beside the claims",
+        old="        state_dir(root),\n",
+        new="",
         caught_by="test_cli.py",
     ),
     # And one directory further down again, which is where a move's temp file lands.

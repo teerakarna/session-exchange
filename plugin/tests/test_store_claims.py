@@ -715,6 +715,310 @@ with tempfile.TemporaryDirectory() as tmp:
     )
 
 print()
+print("two writers of one claim, each in the other's window (#153)")
+
+
+def interleaved(outer, inner):
+    """`outer()`, with `inner()` run once between `outer`'s read and its first write.
+
+    The race in #153 is a read, then someone else's write, then this write. Patching the two store
+    writers is how to put the other call exactly there, every time, rather than hoping a thread
+    lands in it.
+    """
+    real = {"write_json": store.write_json, "create_json": store.create_json}
+    fired = []
+
+    def wrap(name):
+        def write(*args, **kwargs):
+            if not fired:
+                fired.append(True)
+                inner()
+            return real[name](*args, **kwargs)
+
+        return write
+
+    store.write_json, store.create_json = wrap("write_json"), wrap("create_json")
+    try:
+        return guarded(outer)
+    finally:
+        store.write_json, store.create_json = real["write_json"], real["create_json"]
+
+
+with tempfile.TemporaryDirectory() as tmp:
+    root = pathlib.Path(tmp).resolve()
+    claims.seed(root, "s1", root)
+    interleaved(
+        lambda: claims.mark_seen(root, "s1", {"h1"}),
+        lambda: claims.update(root, "s1", focus="said mid-turn"),
+    )
+    check(
+        "a claim made inside the Stop hook's write keeps its focus, and the hook keeps its list",
+        of(claims.load(root, "s1")[0], "focus", "handoffs_seen"),
+        ("said mid-turn", ["h1"]),
+    )
+
+with tempfile.TemporaryDirectory() as tmp:
+    root = pathlib.Path(tmp).resolve()
+    claims.seed(root, "s1", root)
+    interleaved(
+        lambda: claims.update(root, "s1", focus="the thing"),
+        lambda: claims.mark_seen(root, "s1", {"h1"}),
+    )
+    check(
+        "a seen list written inside a claim survives it, so nothing is announced twice",
+        of(claims.load(root, "s1")[0], "focus", "handoffs_seen"),
+        ("the thing", ["h1"]),
+    )
+
+with tempfile.TemporaryDirectory() as tmp:
+    root = pathlib.Path(tmp).resolve()
+    claims.seed(root, "s1", root)
+    interleaved(
+        lambda: claims.seed(root, "s1", root),
+        lambda: claims.update(root, "s1", focus="said at resume"),
+    )
+    check(
+        "a claim made inside a re-seed keeps its focus",
+        of(claims.load(root, "s1")[0], "focus"),
+        ("said at resume",),
+    )
+    claims.update(root, "s1", focus=None)
+    before = claims.path(root, "s1").read_bytes()
+    claims.seed(root, "s1", root)
+    check(
+        "a re-seed leaves a claim that reads exactly as it was",
+        claims.path(root, "s1").read_bytes(),
+        before,
+    )
+
+with tempfile.TemporaryDirectory() as tmp:
+    root = pathlib.Path(tmp).resolve()
+    # The seed finds no claim, and `exchange claim` creates one before the seed writes its own.
+    got = interleaved(
+        lambda: claims.seed(root, "s1", root),
+        lambda: (
+            claims.create(root, "s1", root),
+            claims.update(root, "s1", focus="claimed before the hook"),
+        ),
+    )
+    check(
+        "a seed that finds no claim does not write over one made in that moment",
+        (of(claims.load(root, "s1")[0], "focus"), (got or (None, "x"))[1]),
+        (("claimed before the hook",), None),
+    )
+
+with tempfile.TemporaryDirectory() as tmp:
+    root = pathlib.Path(tmp).resolve()
+    claims.seed(root, "s1", root)
+    interleaved(lambda: claims.mark_seen(root, "s1", {"h1"}), lambda: claims.clear(root, "s1"))
+    held, problems = claims.load_all(root)
+    check(
+        "a claim removed inside the Stop hook's write stays removed",
+        (claims.path(root, "s1").exists(), len(held), problems),
+        (False, 0, []),
+    )
+    check(
+        "and what the hook wrote back is reported as a leftover, not read as a session",
+        [line.split(" ", 1)[0] for line in claims.state_faults(root)],
+        ["state/s1.json"],
+    )
+
+print("the two halves, put back together")
+
+with tempfile.TemporaryDirectory() as tmp:
+    root = pathlib.Path(tmp).resolve()
+    (root / "a" / ".git").mkdir(parents=True)
+    (root / "a" / ".git" / "HEAD").write_text("ref: refs/heads/one\n")
+    (root / "b").mkdir()
+    claims.seed(root, "s1", root / "a", name="first")
+    claim, problem = claims.seed(root, "s1", root / "b")
+    check(
+        "where the session is now comes from the hooks, not from when the claim was made",
+        (*of(claim, "cwd", "name"), "git_branch" in (claim or {}), problem),
+        (str(root / "b"), "first", False, None),
+    )
+    check(
+        "and the claim file itself still reads as it was written",
+        of(store.read_json(claims.path(root, "s1"), CLAIM_SCHEMA)[0], "cwd", "git_branch"),
+        (str(root / "a"), "one"),
+    )
+    held, _ = claims.load_all(root)
+    check(
+        "load_all puts them together the same way",
+        of(held[0] if held else None, "cwd"),
+        (str(root / "b"),),
+    )
+
+    check(
+        "clearing removes the hooks' half too",
+        (claims.clear(root, "s1"), claims.state_path(root, "s1").exists()),
+        (None, False),
+    )
+
+with tempfile.TemporaryDirectory() as tmp:
+    root = pathlib.Path(tmp).resolve()
+    # A session that was running across the upgrade: its claim carries the seen list, and there is
+    # no state file yet.
+    store.write_json(
+        claims.path(root, "s1"),
+        {"session_id": "s1", "cwd": str(root), "updated_at": store.now(), "handoffs_seen": ["h1"]},
+        CLAIM_SCHEMA,
+    )
+    check(
+        "a claim from before the split reads as it did",
+        of(claims.load(root, "s1")[0], "handoffs_seen"),
+        (["h1"],),
+    )
+    check(
+        "its first Stop records into a state file it builds from the claim",
+        claims.mark_seen(root, "s1", {"h1", "h2"}),
+        None,
+    )
+    check(
+        "and the claim is left alone",
+        of(store.read_json(claims.path(root, "s1"), CLAIM_SCHEMA)[0], "handoffs_seen"),
+        (["h1"],),
+    )
+    check(
+        "so the merged view has the new list",
+        of(claims.load(root, "s1")[0], "handoffs_seen"),
+        (["h1", "h2"],),
+    )
+
+with tempfile.TemporaryDirectory() as tmp:
+    root = pathlib.Path(tmp).resolve()
+    store.write_json(
+        claims.path(root, "s1"),
+        {"session_id": "s1", "cwd": str(root), "updated_at": store.now(), "handoffs_seen": ["h1"]},
+        CLAIM_SCHEMA,
+    )
+    claims.seed(root, "s1", root)
+    check(
+        "the first start after the split carries the seen list over, so none is re-announced",
+        of(store.read_json(claims.state_path(root, "s1"), claims.STATE_SCHEMA)[0], "handoffs_seen"),
+        (["h1"],),
+    )
+
+with tempfile.TemporaryDirectory() as tmp:
+    root = pathlib.Path(tmp).resolve()
+    claims.seed(root, "s1", root)
+    claims.update(root, "s1", focus="mine")
+    check(
+        "create leaves a claim that is already there",
+        (claims.create(root, "s1", root), of(claims.load(root, "s1")[0], "focus")),
+        (None, ("mine",)),
+    )
+    # Made here rather than trusted to `seed`, so a broken seed fails a check and not the file.
+    store.state_dir(root).mkdir(parents=True, exist_ok=True)
+    claims.state_path(root, "s1").write_text("{ nope")
+    claim, problem = claims.load(root, "s1")
+    check(
+        "an unreadable state file is reported, and the claim still reads",
+        (of(claim, "focus"), problem is not None),
+        (("mine",), True),
+    )
+    state_dir = store.state_dir(root)
+    (state_dir / f"{store.TMP_PREFIX}1-s9.json").write_text("{")
+    check(
+        "a half-written state file is litter, not a leftover",
+        [line for line in claims.state_faults(root) if "s9" in line],
+        [],
+    )
+
+with tempfile.TemporaryDirectory() as tmp:
+    root = pathlib.Path(tmp).resolve()
+    claims.state_path(root, "s1").mkdir(parents=True)
+    claim, problem = claims.seed(root, "s1", root)
+    check(
+        "a seed whose state could not be written returns the problem, not the claim",
+        (claim, problem is not None),
+        (None, True),
+    )
+    problem = claims.clear(root, "s1")
+    check("and a state file that could not be cleared says so", problem is not None, True)
+
+with tempfile.TemporaryDirectory() as tmp:
+    root = pathlib.Path(tmp).resolve()
+    claims.seed(root, "s1", root, name="alpha")
+    claims.seed(root, "s1", root, name="beta")
+    claim, _ = claims.update(root, "s1", focus="x")
+    check(
+        "an update echoes the name the session has now, not the one it was made with",
+        of(claim, "name"),
+        ("beta",),
+    )
+
+with tempfile.TemporaryDirectory() as tmp:
+    root = pathlib.Path(tmp).resolve()
+    elsewhere = root / "elsewhere"
+    elsewhere.mkdir()
+    leftover = {
+        "session_id": "s1",
+        "cwd": str(elsewhere),
+        "updated_at": "2020-01-01T00:00:00Z",
+        "handoffs_seen": ["h-old"],
+    }
+    store.write_json(claims.state_path(root, "s1"), leftover, claims.STATE_SCHEMA)
+    check(
+        "a claim made over a leftover state file leaves it for doctor, not for create to remove",
+        (claims.create(root, "s1", root), claims.state_path(root, "s1").exists()),
+        (None, True),
+    )
+    check(
+        "and doctor does not call it a leftover once its claim is there",
+        claims.state_faults(root),
+        [],
+    )
+
+with tempfile.TemporaryDirectory() as tmp:
+    root = pathlib.Path(tmp).resolve()
+    store.write_json(
+        claims.state_path(root, "s1"),
+        {
+            "session_id": "s1",
+            "cwd": str(root),
+            "updated_at": store.now(),
+            "handoffs_seen": ["h-old"],
+        },
+        claims.STATE_SCHEMA,
+    )
+    claim, _ = claims.seed(root, "s1", root)
+    check(
+        "and a seed that makes the claim does not carry a leftover's seen list",
+        "handoffs_seen" in (claim or {"handoffs_seen": 0}),
+        False,
+    )
+
+with tempfile.TemporaryDirectory() as tmp:
+    root = pathlib.Path(tmp).resolve()
+    claims.seed(root, "s1", root, name="pane")
+    claims.mark_seen(root, "s1", {"h1"})
+    claims.path(root, "s1").write_text("{ nope")
+    claim, problem = claims.seed(root, "s1", root)
+    check(
+        "replacing an unreadable claim keeps the session's own seen list and name",
+        (*of(claim, "handoffs_seen", "name"), problem is not None),
+        (["h1"], "pane", True),
+    )
+
+with tempfile.TemporaryDirectory() as tmp:
+    root = pathlib.Path(tmp).resolve()
+    claims.seed(root, "s1", root, name="alice")
+    store.state_dir(root).mkdir(parents=True, exist_ok=True)
+    claims.state_path(root, "s1").write_text("{ nope")
+    held, problems = claims.load_all(root)
+    check(
+        "an unreadable state file is not an unreadable claim to load_all's callers",
+        (of(held[0] if held else None, "name"), problems),
+        (("alice",), []),
+    )
+    check(
+        "doctor is told about it instead",
+        [line.split(" ", 1)[0] for line in claims.state_faults(root)],
+        ["state/s1.json"],
+    )
+
+print()
 if failures:
     print(f"{len(failures)} failure(s): {', '.join(failures)}")
     raise SystemExit(1)
