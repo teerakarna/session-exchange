@@ -289,7 +289,7 @@ def addressed(stored, session_id, repos, paths):
     One addressed to every session is the exception to "accepted as well" (#149). Once somebody
     has taken it, showing it on is a row in every session under the root until it is closed, so it
     is shown to nobody, the taker included: a move records the taker's name and not an id, and a
-    name is not enough to find that session again (#150). `exchange handoff list` still has it.
+    name is not enough to find that session again (#150). `exchange handoff show <id>` reads it.
     """
     pending = [
         (record, status)

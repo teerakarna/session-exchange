@@ -226,31 +226,31 @@ def transitions(root, handoff_id):
 def _moving(root, handoff_id, status):
     """What both move verbs check before writing anything.
 
-    Returns `(seen, problems, refusal)`: the moves already recorded, whatever went wrong reading
-    them, and a refusal that stands whatever the caller was trying to do. Three values rather than
-    two because the two verbs part company on `problems` - `set_status` folds it in with the contest
-    report and `resolve` refuses on it alone - and a shared function that decided that would be
-    deciding the one thing they disagree about.
+    Returns `(record, seen, problems, refusal)`: the handoff, the moves already recorded, whatever
+    went wrong reading them, and a refusal that stands whatever the caller was trying to do.
+    `problems` and `refusal` are apart because the two verbs part company on `problems` -
+    `set_status` folds it in with the contest report and `resolve` refuses on it alone - and a
+    shared function that decided that would be deciding the one thing they disagree about.
 
     Shared so that "which ids and which statuses exist, and does the record read" is one answer.
     `resolve` is a second writer of moves, and a second copy of those three refusals would be three
     things that drift with only one of them the one under test.
     """
     if status not in STATUSES:
-        return None, [], f"{status!r} is not a handoff status; one of {', '.join(STATUSES)}"
+        return None, None, [], f"{status!r} is not a handoff status; one of {', '.join(STATUSES)}"
     if store.safe_id(handoff_id) is None:
-        return None, [], f"{handoff_id!r} cannot be a filename, so it cannot be a handoff id"
+        return None, None, [], f"{handoff_id!r} cannot be a filename, so it cannot be a handoff id"
     # Read to confirm the handoff exists and validates, never to modify it. A transition filed under
     # an id nothing posted is a status for a handoff no reader will ever go looking for.
     record, problem = store.read_json(path(root, handoff_id), SCHEMA)
     if record is None:
-        return None, [], problem or f"no handoff with id {handoff_id} under this root"
+        return None, None, [], problem or f"no handoff with id {handoff_id} under this root"
     # No second `if problem` after that. `read_json`'s contract is that every failure returns a
     # `None` record, so a record in hand means there is no problem to check for, and the check that
     # used to be here was unfalsifiable: mutating it to `if False:` left the suite green, which this
     # repo treats as a defect rather than as coverage.
     seen, problems = transitions(root, handoff_id)
-    return seen, problems, None
+    return record, seen, problems, None
 
 
 def _move(root, handoff_id, status, after, by, note, at):
@@ -295,7 +295,7 @@ def resolve(root, handoff_id, status, by=None, note=None, at=None):
     the already-in-that-status guard taken out, reachable by typo, and the one verb here that
     writes a status nothing derived would also be the easiest one to use by accident.
     """
-    seen, problems, refusal = _moving(root, handoff_id, status)
+    _, seen, problems, refusal = _moving(root, handoff_id, status)
     if refusal:
         return None, refusal
     if problems:
@@ -326,7 +326,7 @@ def set_status(root, handoff_id, status, by=None, note=None, at=None):
     Before, one of the two entries was gone and nothing said so; now there are two truthful
     records of two sessions closing the same handoff, which is what happened.
     """
-    seen, problems, refusal = _moving(root, handoff_id, status)
+    record, seen, problems, refusal = _moving(root, handoff_id, status)
     if refusal:
         return None, refusal
     current, faults = _status_of(handoff_id, seen)
@@ -339,12 +339,10 @@ def set_status(root, handoff_id, status, by=None, note=None, at=None):
         return None, "; ".join([*problems, *faults])
     if current == status:
         return None, f"{handoff_id} is already {status}"
-    if status == ACCEPTED and current == CLOSED:
-        # Every session was shown one addressed to all of them while it was open, so one acting on
-        # that later would take on finished work (#149).
-        record, _ = store.read_json(path(root, handoff_id), SCHEMA)
-        if everyone(record["to"]):
-            return None, f"{handoff_id} is closed, so there is nothing to take on"
+    # Every session was shown one addressed to all of them while it was open, so one acting on that
+    # later would take on finished work (#149).
+    if status == ACCEPTED and current == CLOSED and everyone(record["to"]):
+        return None, f"{handoff_id} is closed, so there is nothing to take on"
 
     # One past the highest position read, rather than the number of files read. Two writers that
     # read the same state have to land on the same number, because that shared number is the only

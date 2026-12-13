@@ -649,15 +649,15 @@ MUTATIONS = [
     Mutation(
         module="handoffs",
         rule="a closed handoff to every session is not taken on again (#149)",
-        old='        if everyone(record["to"]):\n',
-        new="        if False:\n",
+        old='    if status == ACCEPTED and current == CLOSED and everyone(record["to"]):\n',
+        new="    if False:\n",
         caught_by="test_handoffs.py",
     ),
     Mutation(
         module="handoffs",
         rule="but a closed one to a scope can still be accepted (#149)",
-        old='        if everyone(record["to"]):\n',
-        new="        if True:\n",
+        old='    if status == ACCEPTED and current == CLOSED and everyone(record["to"]):\n',
+        new="    if status == ACCEPTED and current == CLOSED:\n",
         caught_by="test_handoffs.py",
     ),
     Mutation(
