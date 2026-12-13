@@ -409,8 +409,7 @@ release-please just miscategorizes or drops it silently.
 
 Versioning itself is `release-please.yml`, not a person deciding a number: it maintains a standing
 PR computing the next semver bump and changelog from commits since the last release, and merging
-that PR is the release. This project has never cut one yet, so the first merge of that PR is also
-the first tag.
+that PR is the release.
 
 Before 1.0, a breaking change bumps the minor version and not the major, as `feat` does. That is
 `bump-minor-pre-major` in `release-please-config.json`, and `test_plugin_layout.py` fails without it.
@@ -420,13 +419,6 @@ pull requests" ticked under Settings > Actions > General, or the workflow fails 
 And it is opened with the workflow's own token, which by GitHub's design starts no workflow run, so
 `ci` never reports on it and the ruleset will not let it merge. Close and reopen it as yourself,
 `gh pr close N && gh pr reopen N`, and `ci` runs as it does on any other PR.
-
-The first one is also curated by hand, once. release-please writes its section from commits and puts
-it above the hand-written `Unreleased` one, which would leave everything this project did before
-its first release below a version that already shipped it. So on that PR's branch the generated
-section is replaced with the hand-written content under the release heading, the "nothing is
-released yet" line goes, and the compare link, which points at a `v0.0.1` tag that was never cut,
-is dropped. From the second release on, the generated section is the changelog.
 
 The release also moves `version` in `plugin/.claude-plugin/plugin.json`, through `extra-files` in
 `release-please-config.json`, and that is the number that matters most: the host caches an install
