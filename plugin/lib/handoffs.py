@@ -95,8 +95,9 @@ def to_scope(repo=None, paths=(), session_id=None, anyone=False):
 
     `anyone` is every session under the root, and is written as the root's own scope rather than
     as a third form (#149). A new form would be refused by the schema in every session still running
-    an older plugin, and reported there as a broken store until it updated; this one such a session
-    simply does not match.
+    an older plugin, and reported there as a broken store until it updated. This one such a session
+    reads as a `.` scope: not matched in a root holding several repos, and matched in a root that
+    is one repo.
 
     The schema's `oneOf` would catch both-at-once on the way to disk, but not with a sentence anyone
     wants to read, and it cannot catch neither-given at all: an empty `to` fails as "does not match
@@ -338,6 +339,12 @@ def set_status(root, handoff_id, status, by=None, note=None, at=None):
         return None, "; ".join([*problems, *faults])
     if current == status:
         return None, f"{handoff_id} is already {status}"
+    if status == ACCEPTED and current == CLOSED:
+        # Every session was shown one addressed to all of them while it was open, so one acting on
+        # that later would take on finished work (#149).
+        record, _ = store.read_json(path(root, handoff_id), SCHEMA)
+        if everyone(record["to"]):
+            return None, f"{handoff_id} is closed, so there is nothing to take on"
 
     # One past the highest position read, rather than the number of files read. Two writers that
     # read the same state have to land on the same number, because that shared number is the only
@@ -346,27 +353,6 @@ def set_status(root, handoff_id, status, by=None, note=None, at=None):
     # on the same status file at different positions and neither one is reported.
     after = (1 + max(entry["after"] for entry in seen)) if seen else 0
     return _move(root, handoff_id, status, after, by, note, at)
-
-
-def takers(root, handoff_id):
-    """The names on the accept a handoff currently stands at, as a set. #149.
-
-    Usually one. Two sessions that accept at the same moment both land on the last position, both
-    records are true, and both believe they have it, so both are takers. Empty when the handoff is
-    not accepted, when its last position holds anything but accepts, or when its moves could not
-    all be read: a name from a state that may not be the state is a guess about who has the work.
-
-    A name is what a move records, so this is best effort and never the only way to find the work:
-    a session renamed since it accepted is not recognised, and `exchange handoff list` has it
-    regardless. After `resolve` the taker is whoever resolved it, that being a person deciding.
-    """
-    seen, problems = transitions(root, handoff_id)
-    if problems or not seen:
-        return set()
-    last = [entry for entry in seen if entry["after"] == seen[-1]["after"]]
-    if any(entry["status"] != ACCEPTED for entry in last):
-        return set()
-    return {entry["by"] for entry in last if entry.get("by")}
 
 
 def taken_twice_note(root, handoff_id, move):

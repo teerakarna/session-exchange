@@ -110,7 +110,7 @@ def session_start(data, root, lines):
     # leaves whatever the session claimed before, and that is still where it said it is working.
     own = claim or next((c for c in held if c.get("session_id") == session_id), {})
     repos, paths = where(root, own, cwd)
-    mine = addressed(stored, session_id, repos, paths, root=root, name=own.get("name"))
+    mine = addressed(stored, session_id, repos, paths)
     lines += waiting(mine, config)
     # What was just shown, so the first Stop has something to compare against. Only when the claim
     # exists: with nowhere to record it, `stop` stays silent rather than guess.
@@ -276,7 +276,7 @@ def where(root, claim, cwd):
     return repos, paths
 
 
-def addressed(stored, session_id, repos, paths, root=None, name=None):
+def addressed(stored, session_id, repos, paths):
     """Handoffs not yet closed that are for this session, newest first.
 
     Accepted as well as open, because accepted is somebody having taken it on, and that somebody is
@@ -287,21 +287,15 @@ def addressed(stored, session_id, repos, paths, root=None, name=None):
     compare `None` with `None` and vanish.
 
     One addressed to every session is the exception to "accepted as well" (#149). Once somebody
-    has taken it, showing it on is a row in every session under the root until it is closed. So it
-    is shown on only to a session of the name that took it. A move records a name and not an id, so
-    that is one session too many when two share a name and none when the taker was renamed, and
-    `exchange handoff list` has it either way.
+    has taken it, showing it on is a row in every session under the root until it is closed, so it
+    is shown to nobody, the taker included: a move records the taker's name and not an id, and a
+    name is not enough to find that session again (#150). `exchange handoff list` still has it.
     """
-
-    def shown_on(record, status):
-        if status != handoffs.ACCEPTED or not handoffs.everyone(record["to"]):
-            return True
-        return root is not None and name in handoffs.takers(root, record["id"])
-
     pending = [
         (record, status)
         for record, status in stored
-        if status != handoffs.CLOSED and shown_on(record, status)
+        if status != handoffs.CLOSED
+        and not (status == handoffs.ACCEPTED and handoffs.everyone(record["to"]))
     ]
     mine = [
         (record, status)
@@ -384,7 +378,7 @@ def stop(data, root, lines):
     config, _ = store.config(root)
     stored, _ = handoffs.load_all(root)
     repos, paths = where(root, claim, data.get("cwd") or os.getcwd())
-    mine = addressed(stored, session_id, repos, paths, root=root, name=claim.get("name"))
+    mine = addressed(stored, session_id, repos, paths)
     ids = {record["id"] for record, _ in mine}
     seen = claim.get("handoffs_seen")
     known = set(seen or ())

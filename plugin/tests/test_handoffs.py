@@ -314,9 +314,9 @@ check(
 print("posting never overwrites")
 
 with tempfile.TemporaryDirectory() as tmp:
-    # #149: who has a handoff, and whether somebody else made the same move at the same moment.
+    # #149: whether somebody else made the same accept at the same moment.
     root = rooted(tmp)
-    for hid in ("t-open", "t-taken", "t-closed", "t-twice", "t-anon", "t-mixed", "t-bad"):
+    for hid in ("t-taken", "t-closed", "t-twice", "t-anon", "t-mixed"):
         handoffs.post(root, {"repo": "."}, "x", str(root), handoff_id=hid)
     alone, _ = handoffs.set_status(root, "t-taken", handoffs.ACCEPTED, by="one")
     handoffs.set_status(root, "t-closed", handoffs.ACCEPTED, by="one")
@@ -328,15 +328,17 @@ with tempfile.TemporaryDirectory() as tmp:
     handoffs._move(root, "t-anon", handoffs.ACCEPTED, 0, None, None, None)
     mixed, _ = handoffs.set_status(root, "t-mixed", handoffs.ACCEPTED, by="one")
     mixed_close, _ = handoffs._move(root, "t-mixed", handoffs.CLOSED, 0, "two", None, None)
-    handoffs.set_status(root, "t-bad", handoffs.ACCEPTED, by="one")
-    (store.transitions_dir(root, "t-bad") / "0001-ffffff.json").write_text("{")
     check(
-        "the takers are the names on the accept a handoff stands at, both when two took it at once",
-        [
-            handoffs.takers(root, hid)
-            for hid in ("t-open", "t-taken", "t-closed", "t-twice", "t-mixed", "t-bad")
-        ],
-        [set(), {"one"}, set(), {"one", "two"}, set(), set()],
+        "one to every session cannot be taken once it is closed",
+        handoffs.set_status(root, "t-closed", handoffs.ACCEPTED, by="late"),
+        (None, "t-closed is closed, so there is nothing to take on"),
+    )
+    handoffs.post(root, {"repo": "one"}, "x", str(root), handoff_id="t-scoped")
+    handoffs.set_status(root, "t-scoped", handoffs.CLOSED, by="one")
+    check(
+        "one to a repo still can",
+        handoffs.set_status(root, "t-scoped", handoffs.ACCEPTED, by="late")[1],
+        None,
     )
     told = "accepted this at the same moment, so more than one session believes it has it"
     check(

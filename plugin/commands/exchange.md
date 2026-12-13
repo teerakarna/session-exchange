@@ -33,9 +33,10 @@ With no arguments, run `show`.
   session, or every other session under the root, and only one of the three. `--session` takes a
   session's id or the name `show` lists for it; a name two sessions here share is refused. `--any`
   is for something whoever is here can pick up: each other session is shown it while it is open,
-  the first to `accept` has it, and after that it is shown only to a session of the taker's name
-  and listed. If `accept` prints a note that another session accepted at the same moment, tell the
-  user: both believe they have it. With no other session running it says so. `--body -` reads stdin, which is the right way to send anything
+  the first to `accept` has it, and after that it is shown to nobody and only listed. If `accept`
+  prints a note that another session accepted at the same moment, tell the user: both believe they
+  have it. With no other session running it says so. `--body -` reads stdin, which is the right way
+  to send anything
   with a backtick or a blank line in it. An id that already exists is refused rather than replaced.
   A `--repo` that a session started there would not be placed in (a plain folder, a linked worktree,
   a repo outside the root) is posted with a note, since only a session that has run `claim --repo`

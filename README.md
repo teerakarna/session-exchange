@@ -208,14 +208,15 @@ except the one posting, whichever repo each is in:
 exchange handoff post --any --body "Could someone who is not me read the migration notes in the wiki?"
 ```
 
-It is the root's own scope, so `--repo .` is the same address in every layout, and a session on an
-older version of the plugin does not see it rather than failing to read it. Each other session is
+It is the root's own scope, so `--repo .` is the same address in every layout. A session on an
+older version of the plugin reads it as that scope: it does not see it in a root holding several
+repos, and in a root that is one repo it sees it, and goes on seeing it once taken. Each other session is
 shown it while it is open, at session start or after the turn it arrives in. The first to `accept`
-has it and a later `accept` is refused. Two made at the same moment are both recorded, and the one
-that can see the other is told. Once it is taken it is shown on only to a session of the name that
-took it, which is best effort, a move recording a name and not an id: a session renamed since is
-not recognised. It stays in `exchange handoff list` until it is closed either way. Posted with nobody else running,
-it says so. With `--path` as well, `--repo .` is a place again and not every session.
+has it and a later `accept` is refused, after it is closed too. Two made at the same moment are both recorded, and the one
+that can see the other is told. Once it is taken it is shown to nobody, the taker included, since
+a move records a name and not an id, and it stays in `exchange handoff list` until it is closed.
+Posted with nobody else running, it says so. With `--path` as well, `--repo .` is a place again and
+not every session.
 
 Posting never overwrites: an id already on disk is a refusal, because a silently dropped handoff is
 invisible at both ends. The refusal is the filesystem's rather than a check the code runs first, since

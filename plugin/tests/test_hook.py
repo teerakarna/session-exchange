@@ -1555,7 +1555,7 @@ with tempfile.TemporaryDirectory() as tmp:
 with tempfile.TemporaryDirectory() as tmp:
     # #149: a handoff to every session, in a root that holds several repos. It reaches a session
     # wherever it is, in a repo or in none, except the one that posted it. Once somebody has taken
-    # it, it is shown on only to a session of the name that took it.
+    # it, it is shown to nobody.
     home, root, repo = handoff_fixture(tmp)
     (root / "elsewhere").mkdir()
     ids = ("h-any", "h-any-own", "h-any-taken", "h-any-closed", "h-any-docs")
@@ -1599,28 +1599,22 @@ with tempfile.TemporaryDirectory() as tmp:
         ),
         True,
     )
-    # The taker is known by name only, a move recording no id. A session of that name is shown the
-    # one it took, after a resume as much as before it, and a session of any other name is not.
+    # Nobody, the taker included: a move records a name, which does not find that session again.
     put_claim(root, "taker", name="the-taker")
     register(home, "taker", os.getppid(), name="the-taker")
     check(
-        "the session that took one is still shown it",
+        "nor is the session that took one shown it",
         seen(repo / "plugin", session="taker"),
-        ["h-any", "h-any-own", "h-any-taken"],
-    )
-    put_claim(root, "other", name="not-the-taker")
-    register(home, "other", os.getppid(), name="not-the-taker")
-    check(
-        "and a session of another name is not",
-        seen(repo / "plugin", session="other"),
         ["h-any", "h-any-own"],
     )
-    # Taken by two sessions at once, both believe they have it, so both are still shown it.
-    handoffs._move(root, "h-any-taken", handoffs.ACCEPTED, 0, "not-the-taker", None, None)
+    # A scoped one is different, and stays on as before: whoever took it is placed in the scope.
+    handoffs.post(root, {"repo": "repo"}, "scoped", str(root), handoff_id="h-scoped")
+    handoffs.set_status(root, "h-scoped", handoffs.ACCEPTED, by="the-taker")
+    ids += ("h-scoped",)
     check(
-        "one taken by two sessions at once is shown on to both",
-        (seen(repo / "plugin", session="taker"), seen(repo / "plugin", session="other")),
-        (["h-any", "h-any-own", "h-any-taken"], ["h-any", "h-any-own", "h-any-taken"]),
+        "an accepted handoff to a repo is still shown there",
+        seen(repo / "plugin"),
+        ["h-any", "h-scoped"],
     )
 
 with tempfile.TemporaryDirectory() as tmp:
@@ -1726,16 +1720,6 @@ with tempfile.TemporaryDirectory() as tmp:
     handoffs.set_status(root, "h-any-taken", handoffs.ACCEPTED, by="someone")
     code, out = run("Stop", stop_payload(repo), home)
     check("and one somebody else took first is not reported at all", (code, out), (0, None))
-    # Taken by this session before any hook showed it to it, so it is still news here, once. That
-    # it is found at all is the taker's name reaching this call site as well as session start's.
-    post_later(root, "h-any-mine", {"repo": "."}, 3)
-    handoffs.set_status(root, "h-any-mine", handoffs.ACCEPTED, by="me")
-    code, out = run("Stop", stop_payload(repo), home)
-    check(
-        "one this session took is still its own to be shown",
-        [r.split()[1] for r in context_rows(out) if r.startswith("- ")],
-        ["h-any-mine"],
-    )
 
 with tempfile.TemporaryDirectory() as tmp:
     home, root, repo = handoff_fixture(tmp)
