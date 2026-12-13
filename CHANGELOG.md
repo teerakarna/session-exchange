@@ -4,6 +4,13 @@ Format is [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning i
 [semver](https://semver.org/spec/v2.0.0.html). 0.1.0 was written by hand; from the next release on,
 each section is generated from the commits it ships.
 
+## [0.5.0](https://github.com/teerakarna/session-exchange/compare/v0.4.1...v0.5.0) (2026-12-13)
+
+
+### Added
+
+* handoff post --any addresses every other session under the root ([#149](https://github.com/teerakarna/session-exchange/issues/149)) ([#151](https://github.com/teerakarna/session-exchange/issues/151)) ([8283bdf](https://github.com/teerakarna/session-exchange/commit/8283bdf5bf39784dad73bd053d9a0af1f9b16963))
+
 ## [0.4.1](https://github.com/teerakarna/session-exchange/compare/v0.4.0...v0.4.1) (2026-12-11)
 
 
