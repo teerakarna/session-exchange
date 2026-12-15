@@ -4,6 +4,7 @@ Layout, under a root that `exchange_root` resolved and this module never guesses
 
     <root>/.claude/exchange.json                       the marker, which is also the config
     <root>/.claude/exchange/sessions/<session_id>.json one claim per session
+    <root>/.claude/exchange/state/<session_id>.json    the hooks' own facts about that session
     <root>/.claude/exchange/handoffs/<id>.json         one file per handoff, written once
     <root>/.claude/exchange/handoffs/<id>.d/<after>-<n>.json  one file per status change
     <root>/.claude/exchange/EXCHANGE.md                narrative, for humans and sessions
@@ -11,9 +12,14 @@ Layout, under a root that `exchange_root` resolved and this module never guesses
 One file per writer, never a shared append target. Six concurrent sessions on one file is the
 contention this layout exists to avoid, and it is also why no write here needs a lock.
 
-A claim has one writer by nature - the session it describes - so that much was free. A handoff does
-not: the sender writes the record and some other session moves it on, which is two writers, and for
-a while the second one appended to an array inside the first one's file with no lock around the
+A claim looked as though it had one writer by nature - the session it describes - and did not: the
+session writes it through `exchange claim`, and that session's hooks rewrote it on every start and
+every turn that brought a new handoff. Two writers of one whole file, and the later one won (#153).
+So the hooks' half lives in `state/` and the session's half stays in `sessions/`, and `claims` puts
+the two back together on read.
+
+A handoff has two writers as well: the sender writes the record and some other session moves it on.
+For a while the second one appended to an array inside the first one's file with no lock around the
 read-modify-write. Two concurrent moves both read the same history and the later write dropped the
 earlier entry, and because the surviving file was internally consistent nothing downstream had
 anything to report. The fix was not a lock, it was to stop violating the rule at the top of this
@@ -57,6 +63,16 @@ def store_dir(root):
 
 def sessions_dir(root):
     return store_dir(root) / "sessions"
+
+
+def state_dir(root):
+    """The hooks' half of a claim: where a session is, its branch, its name, what it was shown.
+
+    A sibling of `sessions/` rather than a second name inside it, because a plugin from before the
+    split globs `sessions/*.json` against a schema that refuses unknown fields, and would report
+    every state file beside it as a corrupt claim.
+    """
+    return store_dir(root) / "state"
 
 
 def handoffs_dir(root):
@@ -461,7 +477,12 @@ def litter(root):
     sweep that covered the record directory alone would be this repo's recurring defect, a fix
     narrower than the thing it fixes, and the first cut of this one was exactly that.
     """
-    directories = [marker_path(root).parent, sessions_dir(root), handoffs_dir(root)]
+    directories = [
+        marker_path(root).parent,
+        sessions_dir(root),
+        state_dir(root),
+        handoffs_dir(root),
+    ]
     moves, problems = names(handoffs_dir(root), "*.d")
     directories += [path for path in moves if path.is_dir()]
     for directory in directories:

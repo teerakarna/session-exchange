@@ -197,7 +197,10 @@ def presence(root, held, session_id, config, rows):
         out.append(
             f"[{hookio.PREFIX}] {len(stale)} claim(s) left by sessions no longer running. "
             f"`exchange show` lists them; once sure they are gone, delete their files under "
-            f"{store.printable(str(store.sessions_dir(root)))}"
+            f"{store.printable(str(store.sessions_dir(root)))} and under "
+            # Both halves of a claim since #153: a crash skips SessionEnd and leaves both, and
+            # deleting one leaves the other for `doctor` to report.
+            f"{store.printable(str(store.state_dir(root)))}"
         )
     return out
 
@@ -372,8 +375,11 @@ def stop(data, root, lines):
     session_id = store.safe_id(data.get("session_id"))
     if session_id is None:
         return
-    claim, _ = store.read_json(claims.path(root, session_id), claims.SCHEMA)
-    if claim is None:
+    # An unreadable state file is silence too, like an unreadable claim, and nothing is written: its
+    # seen list is unknown, and recording one now would mark handoffs seen that were never shown.
+    # The next SessionStart rewrites the file and shows every open handoff.
+    claim, state_problem = claims.load(root, session_id)
+    if claim is None or state_problem:
         return
     config, _ = store.config(root)
     stored, _ = handoffs.load_all(root)

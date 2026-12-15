@@ -5,6 +5,13 @@ from .shape import Mutation
 MUTATIONS = [
     Mutation(
         module="hook",
+        rule="Stop with an unreadable state file records no seen list it did not show (#153)",
+        old="    if claim is None or state_problem:",
+        new="    if claim is None:",
+        caught_by="test_hook.py",
+    ),
+    Mutation(
+        module="hook",
         rule="Stop does not rewrite the claim when what was shown has not changed",
         old="    if (seen is None or kept != known) and claims.mark_seen(root, session_id, kept):",
         new="    if claims.mark_seen(root, session_id, kept):",
@@ -372,7 +379,14 @@ MUTATIONS = [
     Mutation(
         module="hook",
         rule="the stale count says where the files are, since nothing removes them",
-        old='            f"{store.printable(str(store.sessions_dir(root)))}"',
+        old='            f"{store.printable(str(store.sessions_dir(root)))} and under "',
+        new='            f" and under "',
+        caught_by="test_hook.py",
+    ),
+    Mutation(
+        module="hook",
+        rule="and names the state directory too, or doctor reports what a crash left (#153)",
+        old='            f"{store.printable(str(store.state_dir(root)))}"',
         new='            f""',
         caught_by="test_hook.py",
     ),

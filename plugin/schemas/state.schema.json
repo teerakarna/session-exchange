@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/teerakarna/session-exchange/schemas/state.schema.json",
+  "title": "Session state",
+  "description": "`<root>/.claude/exchange/state/<session_id>.json`. The hooks' half of a claim, written only by the session's own SessionStart and Stop hooks, which never run at the same time, so the file has one writer. The session's own words are in its claim and only `exchange claim` writes that: two writers of one whole file was how a focus, a seen list or a removal got lost (#153). A reader takes `cwd`, `git_branch`, `name` and `handoffs_seen` from here over the claim's copies, and ignores a state file with no claim beside it. Removed with the claim at SessionEnd.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["session_id", "cwd", "updated_at"],
+  "properties": {
+    "session_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._-]+$",
+      "description": "From the hook payload, and the filename. Constrained for the same reason as on the claim."
+    },
+    "name": {
+      "type": "string",
+      "description": "The session's display name, as the native registry knows it. Kept from the last start that knew it."
+    },
+    "cwd": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Absolute working directory as of the last session start. What scope-addressed handoffs are matched against."
+    },
+    "git_branch": {
+      "type": "string",
+      "description": "Read from .git/HEAD at the last session start. Absent when detached or outside a repo, and then the claim's copy is not used either."
+    },
+    "handoffs_seen": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 },
+      "description": "Ids of the handoffs this session has already been shown. Written at SessionStart and by the Stop hook, which reports only an id that is not in it, so an unchanged set is silent."
+    },
+    "updated_at": {
+      "type": "string",
+      "pattern": "^20[0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z$",
+      "description": "UTC, seconds precision, always Z. When a hook last wrote this file; the claim's own `updated_at` is when the session last spoke."
+    }
+  }
+}

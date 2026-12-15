@@ -1222,10 +1222,12 @@ with tempfile.TemporaryDirectory() as tmp:
         False,
     )
     sessions = root / ".claude" / "exchange" / "sessions"
+    state = root / ".claude" / "exchange" / "state"
     check(
-        "the dead one is counted, the job is not, and the line says where the files are",
+        "the dead one is counted, the job is not, and the line says where both halves are",
         "[session-exchange] 1 claim(s) left by sessions no longer running. `exchange show` lists "
-        f"them; once sure they are gone, delete their files under {sessions}" in rows,
+        f"them; once sure they are gone, delete their files under {sessions} and under {state}"
+        in rows,
         True,
     )
 
@@ -1432,15 +1434,16 @@ with tempfile.TemporaryDirectory() as tmp:
 # Not as root, where a read-only directory is writable anyway and the seed cannot be made to fail.
 with tempfile.TemporaryDirectory() as tmp:
     home, root, repo = handoff_fixture(tmp)
-    # A claim on disk that the seed then cannot rewrite, because its directory is read-only. The
-    # claim still says where the session is working, and the start still says the seed failed.
+    # A claim on disk whose state the seed then cannot write, because that directory is read-only.
+    # The claim still says where the session is working, and the start still says the seed failed.
     put_claim(root, "me", repos=["repo"])
-    sessions = root / ".claude" / "exchange" / "sessions"
-    sessions.chmod(0o500)
+    state = root / ".claude" / "exchange" / "state"
+    state.mkdir(parents=True)
+    state.chmod(0o500)
     try:
         code, out = run("SessionStart", {"session_id": "me", "cwd": str(root)}, home)
     finally:
-        sessions.chmod(0o700)
+        state.chmod(0o700)
     rows = context_rows(out)
     if os.geteuid() != 0:
         check(
@@ -1724,19 +1727,20 @@ with tempfile.TemporaryDirectory() as tmp:
 with tempfile.TemporaryDirectory() as tmp:
     home, root, repo = handoff_fixture(tmp)
     run("SessionStart", {"session_id": "me", "cwd": str(repo / "plugin")}, home)
-    seen = read_json_or_empty(root / ".claude" / "exchange" / "sessions" / "me.json")
+    seen = read_json_or_empty(root / ".claude" / "exchange" / "state" / "me.json")
     check(
-        "session start records the ids it showed",
+        "session start records the ids it showed, in the hooks' file and not the claim (#153)",
         seen.get("handoffs_seen"),
         ["h-accepted", "h-named", "h-narrowed-in", "h-narrowed-out", "h-spelt"],
     )
     code, out = run("Stop", stop_payload(repo), home)
     check("the first Stop after start has nothing to add", (code, out), (0, None))
     mine = root / ".claude" / "exchange" / "sessions" / "me.json"
-    before = mine.stat().st_mtime_ns
+    hooks_own = root / ".claude" / "exchange" / "state" / "me.json"
+    before = hooks_own.stat().st_mtime_ns
     code, out = run("Stop", stop_payload(repo), home)
     check("and neither does the second, with the set unchanged", (code, out), (0, None))
-    check("which does not rewrite the claim", mine.stat().st_mtime_ns, before)
+    check("which does not rewrite the state file", hooks_own.stat().st_mtime_ns, before)
 
     # Losing a handoff for a turn and getting it back is not a new handoff.
     claim = read_json_or_empty(mine)
@@ -1798,13 +1802,14 @@ with tempfile.TemporaryDirectory() as tmp:
 with tempfile.TemporaryDirectory() as tmp:
     home, root, repo = handoff_fixture(tmp)
     run("SessionStart", {"session_id": "me", "cwd": str(repo / "plugin")}, home)
-    mine = root / ".claude" / "exchange" / "sessions" / "me.json"
+    # Since #153 the list is in the hooks' own file, so that is where its absence goes.
+    mine = root / ".claude" / "exchange" / "state" / "me.json"
     claim = read_json_or_empty(mine)
-    claim.pop("handoffs_seen")
+    claim.pop("handoffs_seen", None)
     mine.write_text(json.dumps(claim))
     code, out = run("Stop", stop_payload(repo), home)
     check(
-        "a claim from before the field records the set without reporting it",
+        "a session with no seen list yet records the set without reporting it",
         (code, out),
         (0, None),
     )
@@ -1822,6 +1827,19 @@ with tempfile.TemporaryDirectory() as tmp:
     post_later(root, "h-new", {"repo": "repo"}, 1)
     code, out = run("Stop", stop_payload(repo), home)
     check("an unreadable claim is silence, not a problem line every turn", (code, out), (0, None))
+
+with tempfile.TemporaryDirectory() as tmp:
+    home, root, repo = handoff_fixture(tmp)
+    run("SessionStart", {"session_id": "me", "cwd": str(repo / "plugin")}, home)
+    state = root / ".claude" / "exchange" / "state" / "me.json"
+    state.write_text("{ not json")
+    post_later(root, "h-new", {"repo": "repo"}, 1)
+    code, out = run("Stop", stop_payload(repo), home)
+    check(
+        "an unreadable state file is silence, and records nothing it did not show",
+        (code, out, state.read_text()),
+        (0, None, "{ not json"),
+    )
 
 with tempfile.TemporaryDirectory() as tmp:
     home, root, repo = handoff_fixture(tmp)
@@ -1848,13 +1866,14 @@ with tempfile.TemporaryDirectory() as tmp:
     home, root, repo = handoff_fixture(tmp)
     run("SessionStart", {"session_id": "me", "cwd": str(repo / "plugin")}, home)
     post_later(root, "h-new", {"repo": "repo"}, 1)
-    sessions = root / ".claude" / "exchange" / "sessions"
-    sessions.chmod(0o555)
+    # The state directory, which is where the record lives since #153.
+    state = root / ".claude" / "exchange" / "state"
+    state.chmod(0o555)
     try:
         code, out = run("Stop", stop_payload(repo), home)
         check("a record that cannot be written means nothing is said", (code, out), (0, None))
     finally:
-        sessions.chmod(0o755)
+        state.chmod(0o755)
     code, out = run("Stop", stop_payload(repo), home)
     check(
         "and once it can be, the handoff is still news",

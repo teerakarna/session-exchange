@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/teerakarna/session-exchange/schemas/claim.schema.json",
   "title": "Session claim",
-  "description": "`<root>/.claude/exchange/sessions/<session_id>.json`. One file per session, never a shared append target: concurrent writers on one file is the contention this layout exists to avoid. Seeded at SessionStart from the hook payload, updated by the session through `exchange claim`, removed at SessionEnd. Claims inform and never block - every recorded collision was a read-discipline failure, and a lock on a path would be a new failure mode for no measured benefit. Presence comes from the native registry; this file is the stated intent the registry cannot hold, because the registry's `status` is per-turn and `idle` there means not mid-turn rather than finished.",
+  "description": "`<root>/.claude/exchange/sessions/<session_id>.json`. One file per session, never a shared append target: concurrent writers on one file is the contention this layout exists to avoid. Created once, at SessionStart or by the first `exchange claim`, and after that written only by `exchange claim`: the hooks keep what they learn in `state/<session_id>.json` instead, because two writers of one whole file lost a focus, a seen list or a removal (#153). A reader lays the state file's `cwd`, `git_branch`, `name` and `handoffs_seen` over the copies here. Removed at SessionEnd. Claims inform and never block - every recorded collision was a read-discipline failure, and a lock on a path would be a new failure mode for no measured benefit. Presence comes from the native registry; this file is the stated intent the registry cannot hold, because the registry's `status` is per-turn and `idle` there means not mid-turn rather than finished.",
   "type": "object",
   "additionalProperties": false,
   "required": ["session_id", "cwd", "updated_at"],
@@ -19,7 +19,7 @@
     "cwd": {
       "type": "string",
       "minLength": 1,
-      "description": "Absolute working directory. What scope-addressed handoffs are matched against."
+      "description": "Absolute working directory when the claim was created. The state file holds the current one, and a reader prefers it."
     },
     "git_branch": {
       "type": "string",
@@ -47,7 +47,7 @@
     "handoffs_seen": {
       "type": "array",
       "items": { "type": "string", "minLength": 1 },
-      "description": "Ids of the handoffs this session has already been shown. Written at SessionStart and by the Stop hook, which reports only an id that is not in it, so an unchanged set is silent. Goes with the claim at SessionEnd."
+      "description": "Written here by plugins before #153, and accepted so their claims still read. Now kept in the state file; a reader uses this copy only for a claim that has no state file yet."
     },
     "updated_at": {
       "type": "string",

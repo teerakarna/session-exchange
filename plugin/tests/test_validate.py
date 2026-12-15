@@ -45,6 +45,7 @@ print("the shipped schemas accept what the plugin writes")
 for label, instance in (
     ("exchange", MARKER),
     ("claim", CLAIM),
+    ("state", CLAIM),
     ("handoff", HANDOFF),
     ("transition", TRANSITION),
 ):
@@ -226,17 +227,27 @@ check(
 )
 
 
+# Every schema the plugin ships, read off the directory rather than listed: a list here is how the
+# state schema arrived in #153 with neither this check nor the id check below looking at it.
+SHIPPED = sorted(p.name[: -len(".schema.json")] for p in validate.SCHEMA_DIR.glob("*.schema.json"))
+check(
+    "the schemas are found, so the loops below are not over nothing",
+    {"claim", "state", "handoff"} <= set(SHIPPED),
+    True,
+)
+
 used = set()
-for name in ("exchange", "claim", "handoff", "transition"):
+for name in SHIPPED:
     keywords(validate.load(name), used)
 check("every keyword the schemas use is implemented", sorted(used - validate.IMPLEMENTED), [])
 
-print("the id rule is written in five places, and they agree")
+print("the id rule is written in six places, and they agree")
 
-# Every id-shaped field in the schemas, by path. A schema that grows a sixth must be added here on
+# Every id-shaped field in the schemas, by path. A schema that grows another must be added here on
 # purpose, so a copy of the rule cannot appear, or drift, without a check naming it.
 ID_FIELDS = {
     ("claim", "properties", "session_id"),
+    ("state", "properties", "session_id"),
     ("handoff", "properties", "id"),
     ("handoff", "properties", "to", "oneOf", 1, "properties", "session_id"),
     ("handoff", "properties", "from", "properties", "session_id"),
@@ -258,10 +269,10 @@ def id_patterns(name, node, path=()):
 
 
 found = {}
-for schema in ("claim", "handoff"):
+for schema in SHIPPED:
     found.update(id_patterns(schema, validate.load(schema)))
 
-check("the id-shaped fields are the four on the list", set(found), ID_FIELDS)
+check("the id-shaped fields are the five on the list", set(found), ID_FIELDS)
 check(
     "and every one is the id rule, store.SAFE_ID",
     {path: pattern for path, pattern in found.items() if pattern != store.SAFE_ID.pattern},
