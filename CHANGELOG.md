@@ -4,6 +4,13 @@ Format is [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning i
 [semver](https://semver.org/spec/v2.0.0.html). 0.1.0 was written by hand; from the next release on,
 each section is generated from the commits it ships.
 
+## [0.5.1](https://github.com/teerakarna/session-exchange/compare/v0.5.0...v0.5.1) (2026-12-15)
+
+
+### Fixed
+
+* a claim's hooks write their own file, so two writers no longer lose a write ([#156](https://github.com/teerakarna/session-exchange/issues/156)) ([0d5acc1](https://github.com/teerakarna/session-exchange/commit/0d5acc1761f0415938fd20e60136cdbeaaf318a8))
+
 ## [0.5.0](https://github.com/teerakarna/session-exchange/compare/v0.4.1...v0.5.0) (2026-12-13)
 
 
