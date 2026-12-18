@@ -574,6 +574,23 @@ with tempfile.TemporaryDirectory() as tmp:
         (("closed", []), ["accepted", "closed"]),
     )
 
+with tempfile.TemporaryDirectory() as tmp:
+    root = rooted(tmp)
+    handoffs.post(root, {"repo": "repo"}, "body", root, handoff_id="h1")
+    # Written the way the release after this one will write it (#150). A reader that refused it
+    # would drop the move and read the handoff back as open, which is the whole rollout risk.
+    store.create_json(
+        handoffs.transition_path(root, "h1", 0),
+        {"at": store.now(), "status": handoffs.ACCEPTED, "after": 0, "session_id": "abc-123"},
+        handoffs.TRANSITION,
+    )
+    entries, problems = handoffs.transitions(root, "h1")
+    check(
+        "a move that names its session's id is read, not dropped",
+        (handoffs.state_of(root, "h1"), [e.get("session_id") for e in entries], problems),
+        (("accepted", []), ["abc-123"], []),
+    )
+
 print("two moves made against the same state are reported, never resolved")
 
 with tempfile.TemporaryDirectory() as tmp:
