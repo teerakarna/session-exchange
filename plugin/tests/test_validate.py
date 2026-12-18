@@ -102,6 +102,18 @@ check(
     validate.validate({"at": TRANSITION["at"], "status": "closed"}, validate.load("transition")),
     ["value: missing required key 'after'"],
 )
+# The id of the session that made a move is read one release before anything writes it (#150), so
+# these two are what the following release relies on being installed everywhere already.
+check(
+    "a move may carry the id of the session that made it",
+    validate.validate(dict(TRANSITION, session_id="abc-123"), validate.load("transition")),
+    [],
+)
+check(
+    "and a session id on a move that could climb out of a directory is refused",
+    len(validate.validate(dict(TRANSITION, session_id="../x"), validate.load("transition"))),
+    1,
+)
 check(
     "a session id that could climb out of its directory is refused",
     len(validate.validate(dict(CLAIM, session_id="../../etc/passwd"), claim_schema)),
@@ -241,7 +253,7 @@ for name in SHIPPED:
     keywords(validate.load(name), used)
 check("every keyword the schemas use is implemented", sorted(used - validate.IMPLEMENTED), [])
 
-print("the id rule is written in six places, and they agree")
+print("the id rule is written in seven places, and they agree")
 
 # Every id-shaped field in the schemas, by path. A schema that grows another must be added here on
 # purpose, so a copy of the rule cannot appear, or drift, without a check naming it.
@@ -251,6 +263,7 @@ ID_FIELDS = {
     ("handoff", "properties", "id"),
     ("handoff", "properties", "to", "oneOf", 1, "properties", "session_id"),
     ("handoff", "properties", "from", "properties", "session_id"),
+    ("transition", "properties", "session_id"),
 }
 
 
@@ -272,7 +285,7 @@ found = {}
 for schema in SHIPPED:
     found.update(id_patterns(schema, validate.load(schema)))
 
-check("the id-shaped fields are the five on the list", set(found), ID_FIELDS)
+check("the id-shaped fields are the six on the list", set(found), ID_FIELDS)
 check(
     "and every one is the id rule, store.SAFE_ID",
     {path: pattern for path, pattern in found.items() if pattern != store.SAFE_ID.pattern},

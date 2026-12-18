@@ -23,6 +23,11 @@
       "description": "Where it moved to. Accepting is explicitly not closing: a lane taking ownership is not the work being finished, and an accepted handoff with no later closure is exactly the state that should stay visible."
     },
     "by": { "type": "string", "description": "Who moved it, when that is known." },
+    "session_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._-]+$",
+      "description": "The id of the session that made the move, which `by` cannot stand in for: a name can change after the move and two sessions can share one, while the id survives a resume and only a fork gets a new one (#150). Read here before anything writes it, because every schema refuses an unknown key and a reader that refuses a move reads the handoff as it was before it, so a release that wrote it first would show an accepted handoff as open to every session not yet updated, and let it be accepted twice."
+    },
     "note": { "type": "string", "description": "Why, in their words. Never parsed." }
   }
 }
