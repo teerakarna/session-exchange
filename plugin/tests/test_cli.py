@@ -74,6 +74,18 @@ def read_json_or_empty(path):
     return Absent(data) if isinstance(data, dict) else data
 
 
+def entries_or_none(path):
+    """What is in the directory at `path`, or `None` when there is no such directory.
+
+    A directory the CLI should have made and did not is a failed check, not the `OSError` that ends
+    the file (#165).
+    """
+    try:
+        return list(pathlib.Path(path).iterdir())
+    except OSError:
+        return None
+
+
 def scope_of(text, script):
     """The scope marker on `doctor`'s `wired:` line for `script`.
 
@@ -326,6 +338,7 @@ with tempfile.TemporaryDirectory() as tmp:
     # The cap is real and so is what it hides. Counting the remainder is the difference between a
     # short render and a render that looks complete.
     marker = area / ".claude" / "exchange.json"
+    marker.parent.mkdir(parents=True, exist_ok=True)
     marker.write_text(json.dumps({"name": "area", "max_hot_paths": 2}))
     code, out = run(home, repo, "show")
     check("a capped list counts what it left out", "paths: a, b, +1 more" in out, True)
@@ -425,7 +438,7 @@ with tempfile.TemporaryDirectory() as tmp:
     )
     # The name comes out of the registry, which is another session's process rather than this one's.
     stored["name"] = "peer\033[2Kx"
-    peer.write_text(json.dumps(stored))
+    forge_json(peer, stored)
     code, out = run(home, repo, "show")
     check(
         "a display name another session chose renders inert too",
@@ -445,7 +458,7 @@ with tempfile.TemporaryDirectory() as tmp:
     # both, leaving a check further down asserting against a record this file had already replaced.
     stored = read_json_or_empty(peer)
     stored["paths"] = ["ok", "two\033[2K"]
-    peer.write_text(json.dumps(stored))
+    forge_json(peer, stored)
     code, out = run(home, repo, "show")
     check(
         "and so does every element of a list field",
@@ -481,6 +494,7 @@ with tempfile.TemporaryDirectory() as tmp:
     check("and step 4 is not what comes next", "next      step 4" in out, False)
     check("and says how to declare one that was missed", "name it there" in out, True)
     marker = area / ".claude" / "exchange.json"
+    marker.parent.mkdir(parents=True, exist_ok=True)
     written = read_json_or_empty(marker)
     marker.write_text(json.dumps(dict(written, legacy_ledger={"path": "ledger.md"})))
     code, out = run(home, repo, "doctor")
@@ -625,6 +639,7 @@ with tempfile.TemporaryDirectory() as tmp:
     # The same script, wired again in a settings file under the root. Now both faults are live, and
     # each warning has to name only the wiring that is its own - a DOUBLE FIRE naming the user's
     # settings sends the reader hunting through files under the root that never mention it.
+    (area / ".claude").mkdir(exist_ok=True)
     (area / ".claude" / "settings.local.json").write_text(
         json.dumps(
             {
@@ -680,7 +695,7 @@ with tempfile.TemporaryDirectory() as tmp:
         (code, "--repo" in out and "--session" in out),
         (1, True),
     )
-    check("and writes nothing", list(store_dir.iterdir()), [])
+    check("and writes nothing", entries_or_none(store_dir), [])
 
     code, out = run(home, repo, "handoff", "post", "--repo", "one", "--session", "s", "--body", "x")
     check("a scope and a session at once is refused", (code, "not both" in out), (1, True))
@@ -694,7 +709,7 @@ with tempfile.TemporaryDirectory() as tmp:
         check(
             f"--any with {other[0]} is refused", (code, "--any is every session" in out), (1, True)
         )
-    check("and none of those wrote anything", list(store_dir.iterdir()), [])
+    check("and none of those wrote anything", entries_or_none(store_dir), [])
 
     code, out = run(home, repo, "handoff", "post", "--repo", "one", "--body", "   ")
     check("an empty body is refused", (code, "says nothing" in out), (1, True))
@@ -979,16 +994,25 @@ with tempfile.TemporaryDirectory() as tmp:
     run(home, repo, "init")
     code, out = run(home, repo, "handoff", "post", "--repo", "repo", "--body", "fine")
     handoff_id = posted_id(out)
+    check(
+        "the post this setup leaves a stray file beside printed an id",
+        "posted lines in" not in handoff_id,
+        True,
+    )
     run(home, repo, "handoff", "accept", handoff_id)
     exchange = area / ".claude" / "exchange"
+    # Made here, since a post that printed no id has no directory of that name (#165).
+    (exchange / "handoffs" / f"{handoff_id}.d").mkdir(parents=True, exist_ok=True)
     (exchange / "handoffs" / f"{handoff_id}.d" / ".tmp-999-0001-abcdef.json").write_text("{")
+    (exchange / "sessions").mkdir(parents=True, exist_ok=True)
     (exchange / "sessions" / ".tmp-999-real-one.json").write_text("{")
     # And the hooks' half of a claim, which is a third directory since #153.
-    (exchange / "state").mkdir()
+    (exchange / "state").mkdir(parents=True, exist_ok=True)
     (exchange / "state" / ".tmp-999-state-one.json").write_text("{")
     # And the directory above both, which is where the marker is staged. An `init` killed between
     # the write and the link leaves this one, and it was the case the first cut of the sweep missed
     # while its own docstring said "every directory this store writes into".
+    (area / ".claude").mkdir(exist_ok=True)
     (area / ".claude" / ".tmp-999-marker-x.json").write_text("{")
 
     code, out = run(home, repo, "handoff", "list")
@@ -1022,8 +1046,8 @@ with tempfile.TemporaryDirectory() as tmp:
     home, area, repo = fixture(tmp)
     run(home, repo, "init")
     exchange = area / ".claude" / "exchange"
-    (exchange / "state").mkdir()
-    (exchange / "sessions").mkdir(exist_ok=True)
+    (exchange / "state").mkdir(parents=True, exist_ok=True)
+    (exchange / "sessions").mkdir(parents=True, exist_ok=True)
     for sid in ("ghost", "alive"):
         (exchange / "state" / f"{sid}.json").write_text(
             json.dumps({"session_id": sid, "cwd": str(repo), "updated_at": "2026-12-13T00:00:00Z"})
@@ -1397,16 +1421,17 @@ with tempfile.TemporaryDirectory() as tmp:
 
     stored = area / ".claude" / "exchange" / "handoffs"
     copy = "20990101T000000Z-aaaaaa"
-    (stored / f"{copy}.json").write_text((stored / f"{hid}.json").read_text())
+    forge_json(stored / f"{copy}.json", read_json_or_empty(stored / f"{hid}.json"))
     code, out = run(home, repo, "handoff", "show", copy)
     check(
         "a file named for one id and holding another is a problem, as list says it",
         (code, f"{copy}.json holds the id {hid}" in out),
         (1, True),
     )
-    (stored / f"{copy}.json").unlink()
+    (stored / f"{copy}.json").unlink(missing_ok=True)
 
     moves = stored / f"{hid}.d"
+    moves.mkdir(parents=True, exist_ok=True)
     (moves / "0099-broken.json").write_text("{")
     code, out = run(home, repo, "handoff", "show", hid)
     check(
@@ -1439,9 +1464,7 @@ with tempfile.TemporaryDirectory() as tmp:
     code, out = run(home, repo, "handoff", "post", "--repo", "repo", "--body", nasty)
     handoff_id = posted_id(out)
 
-    stored = json.loads(
-        (area / ".claude" / "exchange" / "handoffs" / f"{handoff_id}.json").read_text()
-    )
+    stored = read_json_or_empty(area / ".claude" / "exchange" / "handoffs" / f"{handoff_id}.json")
     # Stored verbatim. The store is not the place to edit someone's prose, and a body that came back
     # altered would be a worse bug than the one being fixed: the record is the evidence.
     check("the record keeps the body exactly as it was posted", stored["body"], nasty)
@@ -1472,7 +1495,7 @@ with tempfile.TemporaryDirectory() as tmp:
     # could produce the input now refuses to - which is how a guard added upstream quietly retires
     # the one downstream.
     aged = dict(stored, id="20260101T000000Z-aaaaaa", to={"repo": "r\033[2Kp"})
-    (area / ".claude" / "exchange" / "handoffs" / f"{aged['id']}.json").write_text(json.dumps(aged))
+    forge_json(area / ".claude" / "exchange" / "handoffs" / f"{aged['id']}.json", aged)
     code, out = run(home, repo, "handoff", "list")
     check(
         "a record written by something other than this CLI still renders inert",
@@ -1489,6 +1512,7 @@ with tempfile.TemporaryDirectory() as tmp:
     home, area, repo = fixture(tmp)
     run(home, repo, "init")
     marker = area / ".claude" / "exchange.json"
+    marker.parent.mkdir(parents=True, exist_ok=True)
     marker.write_text(json.dumps({"name": "area", "max_handoffs_listed": 2}))
     for n in range(4):
         run(home, repo, "handoff", "post", "--repo", "repo", "--body", f"body {n}")
@@ -1568,6 +1592,7 @@ with tempfile.TemporaryDirectory() as tmp:
         (0, True),
     )
     marker = area / ".claude" / "exchange.json"
+    marker.parent.mkdir(parents=True, exist_ok=True)
     written = read_json_or_empty(marker)
     (area / "ledger.md").write_text(LEDGER)
     marker.write_text(json.dumps(dict(written, legacy_ledger={"path": "ledger.md"})))
@@ -1660,6 +1685,7 @@ with tempfile.TemporaryDirectory() as tmp:
     )
     run(home, repo, "init")
     marker = area / ".claude" / "exchange.json"
+    marker.parent.mkdir(parents=True, exist_ok=True)
     written = read_json_or_empty(marker)
     marker.write_text(json.dumps(dict(written, legacy_ledger={"path": "gone.md"})))
     code, out = run(home, repo, "migrate", "--step", "7", "--apply")
@@ -1718,7 +1744,7 @@ with tempfile.TemporaryDirectory() as tmp:
     (area / ".claude").mkdir()
     (area / ".claude" / "exchange.json").write_text(json.dumps({"name": "area"}))
     code, out = run(home, repo, "claim", "--focus", "what the person said")
-    assert code == 0, out
+    check("a claim from the session itself, before any job exists, succeeds", code, 0)
     # This process becomes the job, and the one above it the session that spawned it: the chain a
     # subagent's shell has. `claim` would resolve to the session and replace its focus.
     sessions = home / ".claude" / "sessions"
@@ -1770,6 +1796,7 @@ with tempfile.TemporaryDirectory() as tmp:
     # raw while the hook's presence heading stripped the same value.
     home, area, repo = fixture(tmp)
     run(home, repo, "init")
+    (area / ".claude").mkdir(exist_ok=True)
     (area / ".claude" / "exchange.json").write_text(json.dumps({"name": "are\033[2K\007a"}))
     _, shown = run(home, repo, "show")
     _, again = run(home, repo, "init")
