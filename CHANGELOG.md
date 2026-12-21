@@ -4,6 +4,13 @@ Format is [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning i
 [semver](https://semver.org/spec/v2.0.0.html). 0.1.0 was written by hand; from the next release on,
 each section is generated from the commits it ships.
 
+## [0.6.0](https://github.com/teerakarna/session-exchange/compare/v0.5.1...v0.6.0) (2026-12-18)
+
+
+### Added
+
+* read a session id on a handoff move, ahead of writing one ([#159](https://github.com/teerakarna/session-exchange/issues/159)) ([dfb5861](https://github.com/teerakarna/session-exchange/commit/dfb586120c5d917e9abbf73f82183ee864cf10bd)), closes [#150](https://github.com/teerakarna/session-exchange/issues/150)
+
 ## [0.5.1](https://github.com/teerakarna/session-exchange/compare/v0.5.0...v0.5.1) (2026-12-15)
 
 
