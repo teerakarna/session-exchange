@@ -52,6 +52,29 @@ def read_json_or_empty(path):
         return {}
 
 
+def mtime_or_none(path):
+    """When `path` was last written, or `None` when it is missing.
+
+    The same reason as `read_json_or_empty`: a state file a mutated hook never wrote is a failed
+    check, not an exception that ends the file (#158).
+    """
+    try:
+        return pathlib.Path(path).stat().st_mtime_ns
+    except OSError:
+        return None
+
+
+def seed(path, text):
+    """Write `text` at `path`, making its directory first.
+
+    For setup that edits a file SessionStart should have written: the directory is made here so a
+    mutated SessionStart that wrote nothing fails the checks after, not the setup (#158).
+    """
+    path = pathlib.Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+
+
 def fixture(tmp, *, wire_legacy, wire_under_root=False):
     """A synthetic HOME, a marked root, and a repo inside it.
 
@@ -1737,20 +1760,20 @@ with tempfile.TemporaryDirectory() as tmp:
     check("the first Stop after start has nothing to add", (code, out), (0, None))
     mine = root / ".claude" / "exchange" / "sessions" / "me.json"
     hooks_own = root / ".claude" / "exchange" / "state" / "me.json"
-    before = hooks_own.stat().st_mtime_ns
+    before = mtime_or_none(hooks_own)
     code, out = run("Stop", stop_payload(repo), home)
     check("and neither does the second, with the set unchanged", (code, out), (0, None))
-    check("which does not rewrite the state file", hooks_own.stat().st_mtime_ns, before)
+    check("which does not rewrite the state file", mtime_or_none(hooks_own), before)
 
     # Losing a handoff for a turn and getting it back is not a new handoff.
     claim = read_json_or_empty(mine)
     claim["paths"] = ["docs"]
-    mine.write_text(json.dumps(claim))
+    seed(mine, json.dumps(claim))
     code, out = run("Stop", stop_payload(repo), home)
     check("a handoff narrowed out of the set is not news", (code, out), (0, None))
     claim = read_json_or_empty(mine)
     claim.pop("paths")
-    mine.write_text(json.dumps(claim))
+    seed(mine, json.dumps(claim))
     code, out = run("Stop", stop_payload(repo), home)
     check("and is not announced again when it comes back", (code, out), (0, None))
 
@@ -1806,7 +1829,7 @@ with tempfile.TemporaryDirectory() as tmp:
     mine = root / ".claude" / "exchange" / "state" / "me.json"
     claim = read_json_or_empty(mine)
     claim.pop("handoffs_seen", None)
-    mine.write_text(json.dumps(claim))
+    seed(mine, json.dumps(claim))
     code, out = run("Stop", stop_payload(repo), home)
     check(
         "a session with no seen list yet records the set without reporting it",
@@ -1823,7 +1846,7 @@ with tempfile.TemporaryDirectory() as tmp:
     home, root, repo = handoff_fixture(tmp)
     run("SessionStart", {"session_id": "me", "cwd": str(repo / "plugin")}, home)
     mine = root / ".claude" / "exchange" / "sessions" / "me.json"
-    mine.write_text("{ not json")
+    seed(mine, "{ not json")
     post_later(root, "h-new", {"repo": "repo"}, 1)
     code, out = run("Stop", stop_payload(repo), home)
     check("an unreadable claim is silence, not a problem line every turn", (code, out), (0, None))
@@ -1832,12 +1855,12 @@ with tempfile.TemporaryDirectory() as tmp:
     home, root, repo = handoff_fixture(tmp)
     run("SessionStart", {"session_id": "me", "cwd": str(repo / "plugin")}, home)
     state = root / ".claude" / "exchange" / "state" / "me.json"
-    state.write_text("{ not json")
+    seed(state, "{ not json")
     post_later(root, "h-new", {"repo": "repo"}, 1)
     code, out = run("Stop", stop_payload(repo), home)
     check(
         "an unreadable state file is silence, and records nothing it did not show",
-        (code, out, state.read_text()),
+        (code, out, state.read_text() if state.exists() else None),
         (0, None, "{ not json"),
     )
 
@@ -1868,6 +1891,7 @@ with tempfile.TemporaryDirectory() as tmp:
     post_later(root, "h-new", {"repo": "repo"}, 1)
     # The state directory, which is where the record lives since #153.
     state = root / ".claude" / "exchange" / "state"
+    state.mkdir(parents=True, exist_ok=True)
     state.chmod(0o555)
     try:
         code, out = run("Stop", stop_payload(repo), home)
